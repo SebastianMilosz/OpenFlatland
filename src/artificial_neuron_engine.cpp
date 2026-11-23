@@ -32,6 +32,32 @@ ArtificialNeuronEngine::ArtificialNeuronEngine( const std::string& name, ObjectN
   * @brief
  **
 ******************************************************************************/
+bool ArtificialNeuronEngine::HasWiring() const
+{
+    return (m_InputsObjects.Count() > 0U) || (m_OutputsObjects.Count() > 0U);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Inputs: vision rays and energy level, output: motor neurons.
+  *        Links are relative to the layer: layer / container / engine / entity
+ **
+******************************************************************************/
+void ArtificialNeuronEngine::CreateDefaultWiring()
+{
+    codeframe::ObjectNode& inputs  = m_InputsObjects;
+    codeframe::ObjectNode& outputs = m_OutputsObjects;
+
+    (void)inputs.Create ( "NeuronLayerRay"   , "NeuronLayerRayObj"   , { codeframe::VariantValue("href", "../../../Vision.VisionVector") } );
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Energy.EnergyVector") } );
+    (void)outputs.Create( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionVector") } );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
 void ArtificialNeuronEngine::Calculate()
 {
     CollectInputs();

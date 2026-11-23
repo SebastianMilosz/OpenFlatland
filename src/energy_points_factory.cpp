@@ -1,0 +1,152 @@
+#include "energy_points_factory.hpp"
+
+#include <algorithm>
+#include <chrono>
+
+using namespace codeframe;
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+EnergyPointsFactory::EnergyPointsFactory( const std::string& name, ObjectNode* parent ) :
+    ObjectContainer( name, parent ),
+    MaxCount     ( this, "MaxCount"     , 20                   , cPropertyInfo().Kind( KIND_NUMBER  ).Description("Maximum number of energy points") ),
+    SpawnChance  ( this, "SpawnChance"  , 0.01F                , cPropertyInfo().Kind( KIND_REAL    ).Description("Chance to spawn a point per step") ),
+    AreaStart    ( this, "AreaStart"    , Point2D<int>(0, 0)   , cPropertyInfo().Kind( KIND_2DPOINT ).Description("Spawn area top left") ),
+    AreaEnd      ( this, "AreaEnd"      , Point2D<int>(800, 600), cPropertyInfo().Kind( KIND_2DPOINT ).Description("Spawn area bottom right") ),
+    InitialEnergy( this, "InitialEnergy", 10.0F                , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy of a new point") ),
+    MaxEnergy    ( this, "MaxEnergy"    , 500.0F               , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy of a fully grown point") ),
+    GrowRate     ( this, "GrowRate"     , 0.5F                 , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy added per step") ),
+    m_generator( std::chrono::system_clock::now().time_since_epoch().count() )
+{
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+smart_ptr<EnergyPoint> EnergyPointsFactory::CreatePoint( const codeframe::Point2D<int>& position )
+{
+    smart_ptr<EnergyPoint> obj = smart_ptr<EnergyPoint>( new EnergyPoint( "point", position ) );
+
+    obj->Energy    = (float)InitialEnergy;
+    obj->MaxEnergy = (float)MaxEnergy;
+    obj->GrowRate  = (float)GrowRate;
+
+    (void)InsertObject( obj );
+    signalElementAdd.Emit( obj );
+    return obj;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Called once per step, after the world was synchronized
+ **
+******************************************************************************/
+void EnergyPointsFactory::Update()
+{
+    RemoveEaten();
+    Spawn();
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+unsigned int EnergyPointsFactory::ValidCount()
+{
+    unsigned int cnt = 0U;
+
+    for (unsigned int n = 0U; n < Count(); n++)
+    {
+        if (smart_ptr_isValid( Get( n ) ))
+        {
+            cnt++;
+        }
+    }
+    return cnt;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EnergyPointsFactory::RemoveEaten()
+{
+    // Iterate backward, Dispose erases from the container
+    for (int n = (int)Count() - 1; n >= 0; n--)
+    {
+        smart_ptr<EnergyPoint> point = smart_dynamic_pointer_cast<EnergyPoint>( Get( n ) );
+
+        if (smart_ptr_isValid( point ) && point->IsEaten())
+        {
+            signalElementDel.Emit( point );
+            (void)Dispose( point );
+        }
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EnergyPointsFactory::Spawn()
+{
+    if ((int)ValidCount() >= (int)MaxCount)
+    {
+        return;
+    }
+
+    std::uniform_real_distribution<float> chance(0.0F, 1.0F);
+
+    if (chance(m_generator) >= (float)SpawnChance)
+    {
+        return;
+    }
+
+    const Point2D<int>& areaStart = AreaStart.GetConstValue();
+    const Point2D<int>& areaEnd   = AreaEnd.GetConstValue();
+
+    std::uniform_int_distribution<int> posX(std::min(areaStart.X(), areaEnd.X()), std::max(areaStart.X(), areaEnd.X()));
+    std::uniform_int_distribution<int> posY(std::min(areaStart.Y(), areaEnd.Y()), std::max(areaStart.Y(), areaEnd.Y()));
+
+    (void)CreatePoint( Point2D<int>(posX(m_generator), posY(m_generator)) );
+}
+
+/*****************************************************************************/
+/**
+  * @brief Recreates points stored in the configuration file
+ **
+******************************************************************************/
+smart_ptr<codeframe::Object> EnergyPointsFactory::Create(
+                                                        const std::string& className,
+                                                        const std::string& objName,
+                                                        const std::vector<codeframe::VariantValue>& params
+                                                       )
+{
+    if ( className == "EnergyPoint" )
+    {
+        codeframe::Point2D<int> position;
+
+        for ( auto it = params.begin(); it != params.end(); ++it )
+        {
+            if ( it->GetType() == codeframe::TYPE_VECTOR && it->IsName( "Pos" ) )
+            {
+                position.FromStringCallback( it->ValueString );
+            }
+        }
+
+        smart_ptr<EnergyPoint> obj = smart_ptr<EnergyPoint>( new EnergyPoint( objName, position ) );
+        (void)InsertObject( obj );
+        signalElementAdd.Emit( obj );
+        return obj;
+    }
+
+    return smart_ptr<codeframe::Object>();
+}

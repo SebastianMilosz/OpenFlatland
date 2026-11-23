@@ -184,7 +184,7 @@ void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput
                         dataOutput.begin(),
                         dataOutput.end(),
                         dataOutput.begin(),
-                        neuron_output_take_functor<float>(m_IntegrateLevel)
+                        neuron_output_take_functor<float>(m_Output)
                      );
 
     if (m_populateDelay > 2)

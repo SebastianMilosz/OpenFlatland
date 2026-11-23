@@ -135,6 +135,7 @@ void EntityShell::synchronize(b2Body& body)
     m_triangle.setRotation(sf::degrees(rot));
 
     m_motion.synchronize(body);
+    m_energy.synchronize(body);
 }
 
 /*****************************************************************************/

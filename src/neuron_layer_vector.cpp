@@ -3,6 +3,7 @@
 #include <utilities/MathUtilities.h>
 #include <utilities/LoggerUtilities.h>
 
+#include <cmath>
 #include <iostream>
 #include <random>
 #include <chrono>
@@ -23,7 +24,7 @@ NeuronLayerVector::NeuronLayerVector( const std::string& name, ObjectNode* paren
            Description("Data")),
     Max(this, "Max", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Max"), [this]() -> const float& { return this->m_Max; }),
     Min(this, "Min", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Min"), [this]() -> const float& { return this->m_Min; }),
-    m_Max(std::numeric_limits<float>::min()),
+    m_Max(std::numeric_limits<float>::lowest()),
     m_Min(std::numeric_limits<float>::max())
 {
 
@@ -46,17 +47,21 @@ uint32_t NeuronLayerVector::size() const
 ******************************************************************************/
 void NeuronLayerVector::GiveData(thrust::host_vector<float>& vectData)
 {
-    float tmpMax = std::numeric_limits<float>::min();
-    float tmpMin = std::numeric_limits<float>::max();
+    const thrust::host_vector<float>& internalVector = Data.GetConstValue();
 
-    auto normalizeBegin = std::distance(vectData.begin(), vectData.end());
-    thrust::host_vector<float>& internalVector = Data.GetValue();
+    // Range is tracked over time, a single value (e.g. energy) has no range within one step
+    for (const float value : internalVector)
+    {
+        m_Min = std::fmin(m_Min, value);
+        m_Max = std::fmax(m_Max, value);
+    }
 
-    thrust::for_each(internalVector.begin(), internalVector.end(), copy_functor(vectData, tmpMax, tmpMin));
-    thrust::for_each(std::next(vectData.begin(), normalizeBegin), vectData.end()  , normalize_functor(tmpMax, tmpMin));
+    const float range = m_Max - m_Min;
 
-    m_Max = tmpMax;
-    m_Min = tmpMin;
+    for (const float value : internalVector)
+    {
+        vectData.push_back((range > 0.0F) ? ((value - m_Min) / range) : 0.0F);
+    }
 }
 
 /*****************************************************************************/
@@ -66,15 +71,17 @@ void NeuronLayerVector::GiveData(thrust::host_vector<float>& vectData)
 ******************************************************************************/
 uint32_t NeuronLayerVector::TakeData(thrust::host_vector<float>& vectData, uint32_t vectPos)
 {
-    float tmpMax = std::numeric_limits<float>::min();
-    float tmpMin = std::numeric_limits<float>::max();
-
     thrust::host_vector<float>& internalVector = Data.GetValue();
-    auto normalizeBegin = std::distance(internalVector.begin(), internalVector.end());
 
-    thrust::for_each(vectData.begin() + vectPos, vectData.end(), copy_functor(internalVector, tmpMax, tmpMin));
+    // Outputs are spike rates 0..1, copied without rescaling so each keeps its meaning
+    for (uint32_t n = 0U; (n < internalVector.size()) && ((vectPos + n) < vectData.size()); n++)
+    {
+        const float value = vectData[vectPos + n];
 
-    thrust::for_each(std::next(internalVector.begin(), normalizeBegin), internalVector.end()  , normalize_functor(tmpMax, tmpMin));
+        internalVector[n] = value;
+        m_Min = std::fmin(m_Min, value);
+        m_Max = std::fmax(m_Max, value);
+    }
 
     return internalVector.size();
 }

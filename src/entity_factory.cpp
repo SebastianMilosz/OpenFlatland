@@ -8,9 +8,48 @@
  **
 ******************************************************************************/
 EntityFactory::EntityFactory( const std::string& name, ObjectNode* parent ) :
-    ObjectContainer( name, parent )
+    ObjectContainer( name, parent ),
+    InitialEnergy( this, "InitialEnergy", 1000.0F, codeframe::cPropertyInfo().Kind( codeframe::KIND_REAL ).Description("Starting energy of a creature") )
 {
     //ctor
+}
+
+/*****************************************************************************/
+/**
+  * @brief Gives starting energy to new creatures, removes creatures without energy.
+  *        Called once per step, after the world was synchronized
+ **
+******************************************************************************/
+void EntityFactory::UpdateLife()
+{
+    // Iterate backward, Dispose erases from the container
+    for ( int n = (int)Count() - 1; n >= 0; n-- )
+    {
+        smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( Get( n ) );
+
+        if ( smart_ptr_isValid( entity ) == false )
+        {
+            continue;
+        }
+
+        EntityEnergy& energy = entity->Energy();
+
+        if ( energy.IsInitialized() == false )
+        {
+            energy.Initialize( (float)InitialEnergy );
+
+            // Creatures without senses and muscles get the default ones
+            if ( entity->GetEngine().HasWiring() == false )
+            {
+                entity->GetEngine().CreateDefaultWiring();
+            }
+        }
+        else if ( energy.IsDepleted() == true )
+        {
+            signalEntityDel.Emit( entity );
+            (void)Dispose( entity );
+        }
+    }
 }
 
 /*****************************************************************************/

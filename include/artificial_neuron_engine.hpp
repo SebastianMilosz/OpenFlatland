@@ -22,6 +22,10 @@ class ArtificialNeuronEngine : public codeframe::Object
 
         void Calculate();
 
+        // Senses and muscles only, synapses in between are grown by the network
+        bool HasWiring() const;
+        void CreateDefaultWiring();
+
         NeuronModel::Column::Model& GetPool() {return m_NeuronCellPool;}
 
     protected:

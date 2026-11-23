@@ -217,24 +217,38 @@ namespace NeuronModel
                         }
                 };
 
+                /**
+                  * Output value is the firing rate of an output neuron over its
+                  * spike history (64 steps), so the time structure of spikes is kept.
+                  * Output neurons are taken from the end of the pool.
+                  */
                 template<class T>
                 struct neuron_output_take_functor
                 {
                     public:
-                        neuron_output_take_functor(thrust::host_vector<float>& integrateLevelVector) :
+                        static constexpr float SPIKE_HISTORY_LENGTH = 64.0F;
+
+                        neuron_output_take_functor(const thrust::host_vector<uint64_t>& outputVector) :
                             m_countValue(0U),
-                            m_integrateLevelVector(integrateLevelVector)
+                            m_outputVector(outputVector)
                         {
                         }
 
                         __device__ __host__ T operator()(T& value)
                         {
-                            volatile float newValue = m_integrateLevelVector[m_integrateLevelVector.size() - 1U - m_countValue++];
-                            return newValue;
+                            const uint32_t pos = m_countValue++;
+
+                            if (pos >= m_outputVector.size())
+                            {
+                                return 0.0F;
+                            }
+
+                            const uint64_t spikes = m_outputVector[m_outputVector.size() - 1U - pos];
+                            return __builtin_popcountll(spikes) / SPIKE_HISTORY_LENGTH;
                         }
                     private:
                         uint32_t m_countValue;
-                        thrust::host_vector<float>& m_integrateLevelVector;
+                        const thrust::host_vector<uint64_t>& m_outputVector;
                 };
 
                 struct neuron_populate_functor

@@ -198,6 +198,15 @@ bool ObjectContainer::Dispose( smart_ptr<ObjectNode> obj )
 
                 it = m_containerVector.erase(it);
 
+                // Keep ids equal to positions, InsertObject assigns id = position
+                for ( unsigned int n = 0U; n < m_containerVector.size(); n++ )
+                {
+                    if ( smart_ptr_isValid( m_containerVector[ n ] ) )
+                    {
+                        m_containerVector[ n ]->Identity().SetId( n );
+                    }
+                }
+
                 return true;
             }
         }

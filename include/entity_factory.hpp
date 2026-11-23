@@ -18,12 +18,15 @@ class EntityFactory : public codeframe::ObjectContainer
         EntityFactory( const std::string& name, ObjectNode* parent );
         virtual ~EntityFactory() = default;
 
+        codeframe::Property<float> InitialEnergy;
+
         smart_ptr<Entity> Create( int x, int y, int z );
 
         signal1< smart_ptr<Entity> > signalEntityAdd;
         signal1< smart_ptr<Entity> > signalEntityDel;
 
         void CalculateNeuralNetworks();
+        void UpdateLife();
 
     protected:
         smart_ptr<codeframe::Object> Create(

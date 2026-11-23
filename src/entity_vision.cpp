@@ -65,14 +65,16 @@ void EntityVision::CastRays(b2World& world, const b2Vec2& p1)
     float currentRayAngle( TO_RADIAN( (std::min(rayAngleStart,rayAngleEnd)) ) ); //
     float rayAngleStep( TO_RADIAN((std::abs(std::max(rayAngleStart,rayAngleEnd) - std::min(rayAngleStart,rayAngleEnd))) / (float)rayCntLimit) );
 
-    m_rayCastCallback.Reset();
-
     b2Vec2 p2;
 
     for ( unsigned int ray = 0U; ray < rayCntLimit; ray++ )
     {
         //calculate points of ray
         p2 = p1 + rayLength * b2Vec2( std::sin((-currentRayAngle-rotation)), std::cos((-currentRayAngle-rotation)) );
+
+        // Each ray starts clean, a miss must not reuse the previous hit
+        m_rayCastCallback.Reset();
+        fixture = 0U;
 
         world.RayCast( &m_rayCastCallback, p1, p2 );
 

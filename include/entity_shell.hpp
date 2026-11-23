@@ -45,6 +45,7 @@ class EntityShell : public PhysicsBody, public DrawableObject
 
         EntityVision& Vision() { return m_vision; }
         EntityMotion& Motion() { return m_motion; }
+        EntityEnergy& Energy() { return m_energy; }
 
     private:
         b2Vec2               m_zeroVector;

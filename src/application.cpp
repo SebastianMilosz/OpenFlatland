@@ -27,6 +27,7 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EntityFactory("EntityFactory", this),
     m_ConstElementsFactory("ConstElementsFactory", this),
     m_FontFactory("FontFactory", this),
+    m_EnergyPointsFactory("EnergyPointsFactory", this),
     lineCreateState(0)
 {
     std::string applicationId  = "0.01";
@@ -56,6 +57,8 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::SetObject);
     m_ConstElementsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_EnergyPointsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_EnergyPointsFactory.signalElementDel.connect(&m_World, &World::DelConst);
 
     m_Widgets.GetInformationWidget().SetEntityFactory(m_EntityFactory);
 
@@ -249,6 +252,11 @@ void Application::ProcesseLogic()
     PERFORMANCE_ENTER( PERFORMANCE_RENDER_GRAPHIC );
 
     m_World.synchronize();
+
+    // Eaten points and dead creatures are removed outside of the Box2D step
+    m_EnergyPointsFactory.Update();
+    m_EntityFactory.UpdateLife();
+
     m_World.draw(m_Window, sf::RenderStates::Default);
 
     if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)

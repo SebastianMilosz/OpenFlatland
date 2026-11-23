@@ -1,5 +1,6 @@
 #include "entity_motion.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace codeframe;
@@ -11,62 +12,76 @@ using namespace codeframe;
 ******************************************************************************/
 EntityMotion::EntityMotion(codeframe::ObjectNode* parent) :
     PhysicsBody("Motion", parent),
-    VelocityForward ( this, "VelocityForward" , 0.0F , cPropertyInfo().Kind(KIND_REAL).Description("VelocityForward") ),
-    VelocityRotation( this, "VelocityRotation", 0.0F , cPropertyInfo().Kind(KIND_REAL).Description("VelocityRotation") ),
-    MotionVector    ( this, "MotionVector"    , thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("MotionVector")),
-    EnergyConsumer  ( this, "EnergyConsumer"  , 0.0F , cPropertyInfo().Kind(KIND_REAL).ReferencePath("../Energy.Energy").Description("EnergyConsumer") )
+    VelocityForward ( this, "VelocityForward" , 0.0F  , cPropertyInfo().Kind(KIND_REAL).Description("Manual forward speed [m/s], used when motor neurons are silent") ),
+    VelocityRotation( this, "VelocityRotation", 0.0F  , cPropertyInfo().Kind(KIND_REAL).Description("Manual rotation speed [deg/s], used when motor neurons are silent") ),
+    MotionVector    ( this, "MotionVector"    , thrust::host_vector<float>(MOTOR_CNT, 0.0F), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Motor neuron rates 0..1: turn left, turn right, forward")),
+    EnergyConsumer  ( this, "EnergyConsumer"  , 0.0F  , cPropertyInfo().Kind(KIND_REAL).ReferencePath("../Energy.Energy").Description("EnergyConsumer") ),
+    MoveCost        ( this, "MoveCost"        , 0.25F , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step at full speed") ),
+    MaxForward      ( this, "MaxForward"      , 2.0F  , cPropertyInfo().Kind(KIND_REAL).Description("Forward speed at full motor rate [m/s]") ),
+    MaxRotation     ( this, "MaxRotation"     , 180.0F, cPropertyInfo().Kind(KIND_REAL).Description("Rotation speed at full motor rate [deg/s]") ),
+    m_velocityRotationPrew(0.0F),
+    m_velocityForwardPrew(0.0F)
 {
     //ctor
 }
 
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Antagonistic motor neurons: rotation = left - right, forward = forward rate.
+  *        Silent neurons mean no movement and no energy cost.
  **
 ******************************************************************************/
 void EntityMotion::synchronize(b2Body& body)
 {
     static const float DEGTORAD = 0.0174532925199432957F;
 
-    float velocityRotation((float)VelocityRotation);
-    float velocityForward((float)VelocityForward);
-
-    if (MotionVector.GetConstValue().size() > 0U)
+    // Output layer takes its size from this vector, keep room for all motor neurons
+    if (MotionVector.GetConstValue().size() != MOTOR_CNT)
     {
-        velocityRotation = MotionVector.GetConstValue()[0];
-    }
-    if (MotionVector.GetConstValue().size() > 1U)
-    {
-        velocityForward = MotionVector.GetConstValue()[1];
+        MotionVector.GetValue().resize(MOTOR_CNT, 0.0F);
     }
 
-    // Limit to maximum 3 axis
-    if (MotionVector.GetConstValue().size() > 3U)
+    const thrust::host_vector<float>& motor = MotionVector.GetConstValue();
+
+    // Normalized command, rotation -1..1, forward 0..1
+    float rotationCmd = std::clamp(motor[MOTOR_TURN_LEFT] - motor[MOTOR_TURN_RIGHT], -1.0F, 1.0F);
+    float forwardCmd  = std::clamp(motor[MOTOR_FORWARD], 0.0F, 1.0F);
+
+    float velocityRotation = rotationCmd * (float)MaxRotation;
+    float velocityForward  = forwardCmd  * (float)MaxForward;
+
+    // Manual control while the motor neurons are silent
+    if (std::fabs(rotationCmd) <= 0.0F && forwardCmd <= 0.0F)
     {
-        MotionVector.GetValue().resize(3U);
+        velocityRotation = (float)VelocityRotation;
+        velocityForward  = (float)VelocityForward;
+        rotationCmd = ((float)MaxRotation > 0.0F) ? (velocityRotation / (float)MaxRotation) : 0.0F;
+        forwardCmd  = ((float)MaxForward  > 0.0F) ? (velocityForward  / (float)MaxForward ) : 0.0F;
     }
 
-    if (std::fabs(velocityRotation) > 0.0F || std::fabs(velocityForward) > 0.0F)
+    const bool wantsToMove = (std::fabs(velocityRotation) > 0.0F) || (std::fabs(velocityForward) > 0.0F);
+
+    if (wantsToMove && ((float)EnergyConsumer > 0.0F))
     {
-        if ((float)EnergyConsumer > 0.0)
-        {
-            float  angle(-body.GetAngle());
-            b2Vec2 velocityDirection(std::sin(angle) * velocityForward , std::cos(angle) * velocityForward);
+        float  angle(-body.GetAngle());
+        b2Vec2 velocityDirection(std::sin(angle) * velocityForward , std::cos(angle) * velocityForward);
 
-            body.SetLinearVelocity(velocityDirection);
-            body.SetAngularVelocity(velocityRotation * DEGTORAD);
+        body.SetLinearVelocity(velocityDirection);
+        body.SetAngularVelocity(velocityRotation * DEGTORAD);
 
-            m_velocityRotationPrew = velocityRotation;
-            m_velocityForwardPrew = velocityForward;
+        m_velocityRotationPrew = velocityRotation;
+        m_velocityForwardPrew  = velocityForward;
 
-            EnergyConsumer = (float)EnergyConsumer - 1.0;
-        }
+        // Faster movement costs more energy
+        const float cost = (float)MoveCost * (std::fabs(rotationCmd) + std::fabs(forwardCmd));
+        EnergyConsumer = std::max((float)EnergyConsumer - cost, 0.0F);
     }
     else if (std::fabs(m_velocityRotationPrew) > 0.0F || std::fabs(m_velocityForwardPrew) > 0.0F)
     {
+        // Stop when there is no command or no energy left
         body.SetLinearVelocity(b2Vec2(0.0F,0.0F));
         body.SetAngularVelocity(0.0F);
         m_velocityRotationPrew = 0.0F;
-        m_velocityForwardPrew = 0.0F;
+        m_velocityForwardPrew  = 0.0F;
     }
 }

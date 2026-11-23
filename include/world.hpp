@@ -21,6 +21,7 @@ class World : public codeframe::Object, public DrawableObject
         void AddShell( smart_ptr<Entity>       entity );
 		void DelShell( smart_ptr<Entity>       entity );
         void AddConst( smart_ptr<ConstElement> constElement );
+        void DelConst( smart_ptr<ConstElement> constElement );
 
         bool PhysisStep(sf::RenderWindow& window);
 
@@ -35,6 +36,7 @@ class World : public codeframe::Object, public DrawableObject
 
     private:
         b2Body* GetBodyAtMouse(const float x, const float y);
+        void DestroyBody( PhysicsBody::sDescriptor& desc );
         void CalculateRays();
 
         b2Body*         m_GroundBody;

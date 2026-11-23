@@ -94,9 +94,40 @@ void World::AddShell( smart_ptr<Entity> entity )
 ******************************************************************************/
 void World::DelShell( smart_ptr<Entity> entity )
 {
-	PhysicsBody::sDescriptor& desc = entity->GetDescriptor();
+    DestroyBody( entity->GetDescriptor() );
+}
 
-	m_World.DestroyBody( desc.Body );
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void World::DelConst( smart_ptr<ConstElement> constElement )
+{
+    DestroyBody( constElement->GetDescriptor() );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void World::DestroyBody( PhysicsBody::sDescriptor& desc )
+{
+    if ( (b2Body*)nullptr == desc.Body )
+    {
+        return;
+    }
+
+    // Box2D destroys joints of the body, do not keep a dangling mouse joint
+    if ( m_MouseJoint && m_MouseJoint->GetBodyB() == desc.Body )
+    {
+        m_World.DestroyJoint( m_MouseJoint );
+        m_MouseJoint = nullptr;
+    }
+
+    m_World.DestroyBody( desc.Body );
+    desc.Body = nullptr;
 }
 
 /*****************************************************************************/

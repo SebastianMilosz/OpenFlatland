@@ -14,6 +14,7 @@ class EntityEnergy : public PhysicsBody
         virtual ~EntityEnergy() = default;
 
         codeframe::Property<float> Energy;
+        codeframe::Property<float> Metabolism;
         codeframe::Property< thrust::host_vector<float> > EnergyVector;
 
         const thrust::host_vector<float>& GetConstEnergyVector() const;
@@ -21,8 +22,14 @@ class EntityEnergy : public PhysicsBody
 
         void synchronize( b2Body& body ) override;
 
+        // Gives starting energy once per run to creatures that have none
+        void Initialize(const float initialEnergy);
+        bool IsInitialized() const { return m_initialized; }
+        bool IsDepleted() const;
+
     private:
         thrust::host_vector<float> m_energyDataVector;
+        bool                       m_initialized;
 };
 
 #endif // ENTITY_ENERGY_HPP_INCLUDED
