@@ -26,6 +26,9 @@ class NeuronLayer : public codeframe::Object
         virtual void GiveData(thrust::host_vector<float>& vectData) = 0;
         virtual uint32_t TakeData(thrust::host_vector<float>& vectData, uint32_t vectPos) = 0;
 
+        // Property path the layer data is linked to, also valid for layers loaded from a configuration
+        virtual std::string GetLink() const = 0;
+
     protected:
         struct normalize_functor
         {
@@ -38,7 +41,9 @@ class NeuronLayer : public codeframe::Object
 
                 __device__ __host__ void operator()(float& refData)
                 {
-                    refData = (refData - m_Min) / (m_Max-m_Min);
+                    // Equal values (e.g. nothing in view) have no range, avoid 0/0
+                    const float range = m_Max - m_Min;
+                    refData = (range > 0.0F) ? ((refData - m_Min) / range) : 0.0F;
                 }
 
             private:

@@ -14,11 +14,27 @@ EntityEnergy::EntityEnergy(codeframe::ObjectNode* parent) :
     PhysicsBody("Energy", parent),
     Energy      ( this, "Energy"      , 0.0F                        , cPropertyInfo().Kind(KIND_REAL).Description("Energy") ),
     Metabolism  ( this, "Metabolism"  , 0.0F                        , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step for staying alive, 0 = only movement costs energy") ),
+    FullEnergy  ( this, "FullEnergy"  , 1000.0F                     , cPropertyInfo().Kind(KIND_REAL).Description("Energy shown as full (green) on the creature") ),
     EnergyVector( this, "EnergyVector", thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("EnergyVector"), std::bind(&EntityEnergy::GetConstEnergyVector, this), nullptr, std::bind(&EntityEnergy::GetEnergyVector, this) ),
     m_energyDataVector(1U, 0.0f),
-    m_initialized(false)
+    m_initialized(false),
+    m_ageSteps(0U),
+    m_meals(0U),
+    m_energyGained(0.0F)
 {
     //ctor
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EntityEnergy::AddEnergy(const float energy)
+{
+    Energy = (float)Energy + energy;
+    m_meals++;
+    m_energyGained += energy;
 }
 
 /*****************************************************************************/
@@ -43,6 +59,16 @@ void EntityEnergy::Initialize(const float initialEnergy)
 bool EntityEnergy::IsDepleted() const
 {
     return m_initialized && ((float)Energy <= 0.0F);
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+float EntityEnergy::GetFill() const
+{
+    return std::clamp(Energy.GetConstValue() / std::max(FullEnergy.GetConstValue(), 1.0F), 0.0F, 1.0F);
 }
 
 
@@ -76,7 +102,9 @@ void EntityEnergy::synchronize(b2Body& body)
     if (m_initialized == true)
     {
         Energy = std::max((float)Energy - (float)Metabolism, 0.0F);
+        m_ageSteps++;
     }
 
-    m_energyDataVector[0U] = (float)Energy;
+    // Network input: fill level 0..1 (hungry .. full), same as the creature colour
+    m_energyDataVector[0U] = GetFill();
 }

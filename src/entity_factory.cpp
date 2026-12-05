@@ -1,6 +1,7 @@
 #include "entity_factory.hpp"
 
 #include <typeinfo.hpp>
+#include <utilities/LoggerUtilities.h>
 
 /*****************************************************************************/
 /**
@@ -43,13 +44,68 @@ void EntityFactory::UpdateLife()
             {
                 entity->GetEngine().CreateDefaultWiring();
             }
+            else
+            {
+                // Wired before these senses existed
+                entity->GetEngine().EnsureVectorInput( "../../../Energy.EnergyVector" );
+                entity->GetEngine().EnsureVectorInput( "../../../Scent.ScentVector" );
+                entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionVector" );
+                entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionSense" );
+            }
         }
         else if ( energy.IsDepleted() == true )
         {
-            signalEntityDel.Emit( entity );
+            LOGGER( LOG_INFO << "Creature " << entity->Identity().ObjectName() << " died: age " << (int)energy.GetAgeSteps()
+                             << " steps, meals " << (int)energy.GetMeals() << ", energy gained " << (int)energy.GetEnergyGained() );
+
+            // Position is read before the physics body is removed
+            const b2Body* body = entity->GetDescriptor().Body;
+            if ( (const b2Body*)nullptr != body )
+            {
+                const b2Vec2 position = PhysicsBody::sDescriptor::Meters2Pixels( body->GetPosition() );
+                signalEntityDied.Emit( codeframe::Point2D<int>( (int)position.x, (int)position.y ) );
+            }
+
             (void)Dispose( entity );
         }
     }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Compares addresses only, the shell may already be gone
+ **
+******************************************************************************/
+smart_ptr<Entity> EntityFactory::Find( const EntityShell* shell )
+{
+    for ( unsigned int n = 0U; n < Count(); n++ )
+    {
+        smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( Get( n ) );
+
+        if ( smart_ptr_isValid( entity ) && (static_cast<const EntityShell*>( smart_ptr_getRaw( entity ) ) == shell) )
+        {
+            return entity;
+        }
+    }
+
+    return smart_ptr<Entity>( nullptr );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+bool EntityFactory::Dispose( smart_ptr<codeframe::ObjectNode> obj )
+{
+    smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( obj );
+
+    if ( smart_ptr_isValid( entity ) )
+    {
+        signalEntityDel.Emit( entity );
+    }
+
+    return ObjectContainer::Dispose( obj );
 }
 
 /*****************************************************************************/

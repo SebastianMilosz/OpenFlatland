@@ -1,5 +1,7 @@
 #include "spiking_neural_network.hpp"
 
+#include <thrust/execution_policy.h>
+
 using namespace codeframe;
 
 /*****************************************************************************/
@@ -22,6 +24,11 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
                         nullptr,
                         [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Weight; }
                       ),
+    SynapseStability  (this, "SynapseStability"  , thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("SynapseStability"),
+                        [this]() -> const thrust::host_vector<float>& { return this->m_Synapse.Stability; },
+                        nullptr,
+                        [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Stability; }
+                      ),
     IntegrateThreshold(this, "IntegrateThreshold", thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("IntegrateThreshold"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_IntegrateThreshold; },
                         nullptr,
@@ -32,8 +39,13 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
                         nullptr,
                         [this]() -> thrust::host_vector<float>& { return this->m_IntegrateLevel; }
                       ),
+    StdpRate          (this, "StdpRate"       , 0.02F, cPropertyInfo().Kind( KIND_REAL ).Description("Weight change per causal spike pair") ),
+    RewardRate        (this, "RewardRate"     , 0.5F , cPropertyInfo().Kind( KIND_REAL ).Description("How strongly reward turns eligibility into weight") ),
+    RefractorySteps   (this, "RefractorySteps", 3.0F , cPropertyInfo().Kind( KIND_REAL ).Description("Steps a neuron rests after a spike") ),
+    Leak              (this, "Leak"           , 0.05F, cPropertyInfo().Kind( KIND_REAL ).Description("Membrane leak per step, 0.05 = about 20 steps") ),
     m_generator(std::random_device()()),
-    m_populateDelay(0U)
+    m_populateDelay(0U),
+    m_reward(0.0F)
 {
     NeuronSynapseLimit.signalChanged.connect( this, &SpikingNeuralNetwork::OnNeuronSynapseLimit );
     NeuronOutputLimit.signalChanged.connect( this, &SpikingNeuralNetwork::OnNeuronOutputLimit );
@@ -97,6 +109,7 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
     {
         thrust::host_vector<float>    newSynapseLink  (slim * newSize, 0.0f);
         thrust::host_vector<float>    newSynapseWeight(slim * newSize, 0.0f);
+        thrust::host_vector<float>    newSynapseStability(slim * newSize, 0.0f);
         thrust::host_vector<float>    newIntegrateLevel(newSize, 0.0f);
         thrust::host_vector<float>    newIntegrateThreshold(newSize, 0.0f);
         thrust::host_vector<uint32_t> newIntegrateInterval(newSize, 0U);
@@ -104,6 +117,7 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
 
         thrust::for_each(m_Synapse.Link.begin()      , m_Synapse.Link.end()      , copy_range_functor<float>(newSynapseLink       , slim));
         thrust::for_each(m_Synapse.Weight.begin()    , m_Synapse.Weight.end()    , copy_range_functor<float>(newSynapseWeight     , slim));
+        thrust::for_each(m_Synapse.Stability.begin() , m_Synapse.Stability.end() , copy_range_functor<float>(newSynapseStability  , slim));
         thrust::for_each(m_Output.begin()            , m_Output.end()            , copy_range_functor<uint64_t>(newOutput         , slim));
         thrust::for_each(m_IntegrateLevel.begin()    , m_IntegrateLevel.end()    , copy_range_functor<float>(newIntegrateLevel    , 1U));
         thrust::for_each(m_IntegrateThreshold.begin(), m_IntegrateThreshold.end(), copy_range_functor<float>(newIntegrateThreshold, 1U));
@@ -113,6 +127,8 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
 
         m_Synapse.Link = newSynapseLink;
         m_Synapse.Weight = newSynapseWeight;
+        m_Synapse.Stability = newSynapseStability;
+        m_Synapse.Eligibility.assign(slim * newSize, 0.0f);
         m_IntegrateLevel = newIntegrateLevel;
         m_IntegrateThreshold = newIntegrateThreshold;
         m_IntegrateInterval = newIntegrateInterval;
@@ -146,6 +162,13 @@ void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput
 {
     const uint32_t poolSize = m_CurrentSize.X() * m_CurrentSize.Y();
 
+    if (poolSize == 0U)
+    {
+        return;
+    }
+
+    EnsureSynapseState();
+
     thrust::counting_iterator<uint32_t> first(0U);
     thrust::counting_iterator<uint32_t> last = first + poolSize;
 
@@ -176,7 +199,7 @@ void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput
                                                                   m_IntegrateInterval.end(),
                                                                   m_Output.end()
                                                                  )),
-                     neuron_output_calculate_functor()
+                     neuron_output_calculate_functor((float)RefractorySteps, (float)Leak)
                     );
 
     // Outputs vector connection
@@ -187,6 +210,14 @@ void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput
                         neuron_output_take_functor<float>(m_Output)
                      );
 
+    // Learning, spikes of this step are known now
+    thrust::for_each(
+                     thrust::host,
+                     first,
+                     last,
+                     neuron_plasticity_functor(m_Output, m_Synapse, dataInput, (float)StdpRate, (float)RewardRate, m_reward)
+                    );
+
     if (m_populateDelay > 2)
     {
         m_populateDelay = 0U;
@@ -195,6 +226,30 @@ void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput
     else
     {
         m_populateDelay++;
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Learning state follows the synapse table, older configurations
+  *        have no stability stored
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::EnsureSynapseState()
+{
+    const uint32_t synapseCnt = m_Synapse.Link.size();
+
+    if (m_Synapse.Weight.size() != synapseCnt)
+    {
+        m_Synapse.Weight.resize(synapseCnt, 0.0f);
+    }
+    if (m_Synapse.Stability.size() != synapseCnt)
+    {
+        m_Synapse.Stability.resize(synapseCnt, 0.0f);
+    }
+    if (m_Synapse.Eligibility.size() != synapseCnt)
+    {
+        m_Synapse.Eligibility.resize(synapseCnt, 0.0f);
     }
 }
 

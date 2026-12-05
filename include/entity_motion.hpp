@@ -20,10 +20,18 @@ class EntityMotion : public PhysicsBody
         codeframe::Property<float> MoveCost;
         codeframe::Property<float> MaxForward;
         codeframe::Property<float> MaxRotation;
+        codeframe::Property< thrust::host_vector<float> > MotionSense;
 
         void synchronize( b2Body& body ) override;
 
     private:
+        // MotionSense layout, measured movement of the body, -1..1 of the maximum
+        static constexpr uint32_t SENSE_FORWARD  = 0U;
+        static constexpr uint32_t SENSE_ROTATION = 1U;
+        static constexpr uint32_t SENSE_CNT      = 2U;
+
+        void MeasureMotion( const b2Body& body );
+
         // MotionVector layout, one motor neuron per entry
         static constexpr uint32_t MOTOR_TURN_LEFT  = 0U;
         static constexpr uint32_t MOTOR_TURN_RIGHT = 1U;

@@ -3,6 +3,7 @@
 
 #include "entity_shell.hpp"
 #include "artificial_neuron_engine.hpp"
+#include "entity_scent.hpp"
 
 class EntityGhost : public EntityShell
 {
@@ -19,10 +20,17 @@ class EntityGhost : public EntityShell
         void CalculateNeuralNetworks();
 
         ArtificialNeuronEngine& GetEngine() { return m_NeuronEngine; }
+        EntityScent&            Scent() { return m_scent; }
     protected:
         ArtificialNeuronEngine m_NeuronEngine;
+        EntityScent            m_scent; // after the engine, configurations load children by position
 
     private:
+        static constexpr float REWARD_ENERGY_SCALE = 100.0F; // energy gain giving full reward
+
+        float m_prevEnergy;
+        bool  m_prevEnergyValid;
+        float m_prevScent;
 };
 
 #endif // ENTITYGHOST_HPP

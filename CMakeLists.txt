@@ -43,7 +43,9 @@ set(OpenFlatland_AppSRC
     src/drawable_spiking_neural_network.cpp
     src/energy_point.cpp
     src/energy_points_factory.cpp
+    src/environment_editor.cpp
     src/entity_energy.cpp
+    src/entity_scent.cpp
     src/entity_vision.cpp
     src/entity_vision_node.cpp
     src/ray_data.cpp

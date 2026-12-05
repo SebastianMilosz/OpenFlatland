@@ -21,10 +21,14 @@ class ArtificialNeuronEngine : public codeframe::Object
         codeframe::Property< thrust::host_vector<float> > Output;
 
         void Calculate();
+        void SetReward(const float reward) { m_NeuronCellPool.SetReward(reward); }
 
         // Senses and muscles only, synapses in between are grown by the network
         bool HasWiring() const;
         void CreateDefaultWiring();
+
+        // Adds a vector input layer linked to the property, when there is none yet
+        void EnsureVectorInput(const std::string& link);
 
         NeuronModel::Column::Model& GetPool() {return m_NeuronCellPool;}
 

@@ -16,7 +16,7 @@
 class GUIWidgetsLayer
 {
     public:
-        enum { MOUSE_MODE_SEL_ENTITY, MOUSE_MODE_DEL_ENTITY, MOUSE_MODE_ADD_ENTITY, MOUSE_MODE_ADD_LINE };
+        enum { MOUSE_MODE_SEL_ENTITY, MOUSE_MODE_DEL_ENTITY, MOUSE_MODE_ADD_ENTITY, MOUSE_MODE_ADD_LINE, MOUSE_MODE_EDIT_WORLD, MOUSE_MODE_ADD_ENERGY };
 
     public:
         class GuiDataStorage : public utilities::data::DataStorage
@@ -171,8 +171,12 @@ class GUIWidgetsLayer
         bool           m_AnnViewerWidgetOpen = false;
         bool           m_VisionViewerWidgetOpen = false;
         bool           m_InformationWidgetOpen = false;
+        bool           m_ToolboxOpen = false;
 
         std::vector< sf::Rect<int> > m_guiRegions;
+
+        void DrawToolbox();
+        void ToolButton( const char* label, const int mode, const char* help );
 
         // Okienka Gui
         ConsoleWidget        m_ConsoleWidget;

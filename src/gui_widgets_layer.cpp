@@ -23,6 +23,8 @@ void GUIWidgetsLayer::SetMouseModeString( std::string mode )
     else if ( mode == "Del Entity" ) { m_MouseMode = MOUSE_MODE_DEL_ENTITY; }
     else if ( mode == "Sel Entity" ) { m_MouseMode = MOUSE_MODE_SEL_ENTITY; }
     else if ( mode == "Add Line"   ) { m_MouseMode = MOUSE_MODE_ADD_LINE; }
+    else if ( mode == "Edit World" ) { m_MouseMode = MOUSE_MODE_EDIT_WORLD; }
+    else if ( mode == "Add Energy" ) { m_MouseMode = MOUSE_MODE_ADD_ENERGY; }
 }
 
 /*****************************************************************************/
@@ -38,6 +40,8 @@ std::string GUIWidgetsLayer::GetMouseModeString()
         case MOUSE_MODE_DEL_ENTITY: return "Del Entity";
         case MOUSE_MODE_SEL_ENTITY: return "Sel Entity";
         case MOUSE_MODE_ADD_LINE:   return "Add Line";
+        case MOUSE_MODE_EDIT_WORLD: return "Edit World";
+        case MOUSE_MODE_ADD_ENERGY: return "Add Energy";
         default: return "unknown";
     }
 }
@@ -77,6 +81,7 @@ GUIWidgetsLayer::GUIWidgetsLayer(sf::RenderWindow& window, ObjectNode& parent, c
     m_AnnViewerWidgetOpen(true),
     m_VisionViewerWidgetOpen(true),
     m_InformationWidgetOpen(true),
+    m_ToolboxOpen(true),
     m_ConsoleWidget(parent),
     m_InformationWidget(window)
 {
@@ -106,6 +111,55 @@ GUIWidgetsLayer::~GUIWidgetsLayer()
 {
     m_ConsoleWidget.Save(m_GuiConsoleDataStorage);
     ImGui::SFML::Shutdown();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Button selecting a mouse mode, the active one is highlighted
+ **
+******************************************************************************/
+void GUIWidgetsLayer::ToolButton( const char* label, const int mode, const char* help )
+{
+    const bool active = (m_MouseMode == mode);
+
+    if (active)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    }
+
+    if (ImGui::Button(label, ImVec2(90.0F, 0.0F)))
+    {
+        m_MouseMode = mode;
+    }
+
+    if (active)
+    {
+        ImGui::PopStyleColor();
+    }
+
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", help);
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void GUIWidgetsLayer::DrawToolbox()
+{
+    ImGui::SetNextWindowSize(ImVec2(110.0F, 0.0F), ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("Toolbox", &m_ToolboxOpen, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ToolButton("Edit"      , MOUSE_MODE_EDIT_WORLD, "Select and drag creatures, lines and energy sources.\nDelete removes, Esc deselects.");
+        ToolButton("Add Node"  , MOUSE_MODE_ADD_ENTITY, "Click to add a creature.");
+        ToolButton("Add Line"  , MOUSE_MODE_ADD_LINE  , "Click the start point, then click the end point to add a wall.");
+        ToolButton("Add Energy", MOUSE_MODE_ADD_ENERGY, "Click to place an energy source.");
+    }
+    ImGui::End();
 }
 
 /*****************************************************************************/
@@ -154,6 +208,9 @@ void GUIWidgetsLayer::Draw()
             if (ImGui::MenuItem("Del Entity", NULL, (m_MouseMode == MOUSE_MODE_DEL_ENTITY ? true : false) )) { m_MouseMode = MOUSE_MODE_DEL_ENTITY; }
             if (ImGui::MenuItem("Add Entity", NULL, (m_MouseMode == MOUSE_MODE_ADD_ENTITY ? true : false) )) { m_MouseMode = MOUSE_MODE_ADD_ENTITY; }
             if (ImGui::MenuItem("Add Line"  , NULL, (m_MouseMode == MOUSE_MODE_ADD_LINE   ? true : false) )) { m_MouseMode = MOUSE_MODE_ADD_LINE;   }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Edit World", NULL, (m_MouseMode == MOUSE_MODE_EDIT_WORLD ? true : false) )) { m_MouseMode = MOUSE_MODE_EDIT_WORLD; }
+            if (ImGui::MenuItem("Add Energy", NULL, (m_MouseMode == MOUSE_MODE_ADD_ENERGY ? true : false) )) { m_MouseMode = MOUSE_MODE_ADD_ENERGY; }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit"))
@@ -172,9 +229,15 @@ void GUIWidgetsLayer::Draw()
             if (ImGui::MenuItem("PropertyEditor", NULL, m_PropertyEditorOpen)) { if( m_PropertyEditorOpen ) m_PropertyEditorOpen = false; else m_PropertyEditorOpen = true; }
             if (ImGui::MenuItem("AnnViewer", NULL, m_AnnViewerWidgetOpen)) { if( m_AnnViewerWidgetOpen ) m_AnnViewerWidgetOpen = false; else m_AnnViewerWidgetOpen = true; }
             if (ImGui::MenuItem("Informations", NULL, m_InformationWidgetOpen)) { if( m_InformationWidgetOpen ) m_InformationWidgetOpen = false; else m_InformationWidgetOpen = true; }
+            if (ImGui::MenuItem("Toolbox", NULL, m_ToolboxOpen)) { m_ToolboxOpen = !m_ToolboxOpen; }
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
+    }
+
+    if (m_ToolboxOpen == true)
+    {
+        DrawToolbox();
     }
 
     if (m_InformationWidgetOpen == true)

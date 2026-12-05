@@ -29,13 +29,21 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< unsigned int >                     NeuronOutputLimit;
         codeframe::Property< thrust::host_vector<float> >       SynapseLink;
         codeframe::Property< thrust::host_vector<float> >       SynapseWeight;
+        codeframe::Property< thrust::host_vector<float> >       SynapseStability;
         codeframe::Property< thrust::host_vector<float> >       IntegrateThreshold;
         codeframe::Property< thrust::host_vector<float> >       IntegrateLevel;
+        codeframe::Property< float >                            StdpRate;
+        codeframe::Property< float >                            RewardRate;
+        codeframe::Property< float >                            RefractorySteps;
+        codeframe::Property< float >                            Leak;
 
                  SpikingNeuralNetwork(const std::string& name, ObjectNode* parent);
         virtual ~SpikingNeuralNetwork();
 
         void Calculate(const thrust::host_vector<float>& dataInput, thrust::host_vector<float>& dataOutput) override;
+
+        // Reward of the current step, 0..1 (energy gained), modulates learning
+        void SetReward(const float reward) { m_reward = reward; }
 
     protected:
         SynapseVector m_Synapse;
@@ -53,11 +61,13 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         void Initialize(unsigned int w, unsigned int h);
         void Resize(uint32_t width, uint32_t height);
         void Populate(const thrust::host_vector<float>& dataInput, thrust::host_vector<float>& dataOutput);
+        void EnsureSynapseState();
 
         constexpr static uint8_t MAX_SYNAPSE_CNT = 100U;
 
         std::mt19937                  m_generator;
         uint32_t                      m_populateDelay;
+        float                         m_reward;
 };
 
 #endif // NEURON_CELL_POOL_HPP

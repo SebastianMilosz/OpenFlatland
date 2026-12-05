@@ -6,6 +6,8 @@
 
 #include "font_factory.hpp"
 
+#include <algorithm>
+
 using namespace codeframe;
 
 /*****************************************************************************/
@@ -63,14 +65,32 @@ EntityShell::EntityShell(const std::string& name, int x, int y) :
 ******************************************************************************/
 void EntityShell::slotSelectionChanged(smart_ptr<ObjectNode>)
 {
+    // Fill shows the energy level, selection is marked by the outline
     if (Selection().IsSelected() == true)
     {
-        m_triangle.setFillColor(sf::Color::Blue);
+        m_triangle.setOutlineColor(sf::Color::Yellow);
+        m_triangle.setOutlineThickness(2.5F);
     }
     else
     {
-        m_triangle.setFillColor( sf::Color::Transparent );
+        m_triangle.setOutlineColor(sf::Color::White);
+        m_triangle.setOutlineThickness(1.0F);
     }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Red when empty, yellow at half, green when full
+ **
+******************************************************************************/
+sf::Color EntityShell::EnergyColor(const float fill)
+{
+    const float f = std::clamp(fill, 0.0F, 1.0F);
+
+    const uint8_t red   = static_cast<uint8_t>(255.0F * std::min(1.0F, 2.0F * (1.0F - f)));
+    const uint8_t green = static_cast<uint8_t>(255.0F * std::min(1.0F, 2.0F * f));
+
+    return sf::Color(red, green, 0U, ENERGY_FILL_ALPHA);
 }
 
 /*****************************************************************************/
@@ -136,6 +156,8 @@ void EntityShell::synchronize(b2Body& body)
 
     m_motion.synchronize(body);
     m_energy.synchronize(body);
+
+    m_triangle.setFillColor(EnergyColor(m_energy.GetFill()));
 }
 
 /*****************************************************************************/

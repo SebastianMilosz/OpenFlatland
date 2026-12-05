@@ -1,14 +1,54 @@
 #include "world.hpp"
 #include "performance_logger.hpp"
 #include "performance_application_def.hpp"
+#include "const_element_line.hpp"
 
 #include <string>
 #include <sstream>
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <omp.h>
 
 #include <utilities/LoggerUtilities.h>
 
+/*****************************************************************************/
+/**
+  * @brief Ray from a creature to an energy source, only wall lines block it
+ **
+******************************************************************************/
+class WallBlockCallback : public b2RayCastCallback
+{
+public:
+    WallBlockCallback() :
+        m_blocked( false )
+    {
+    }
+
+    float ReportFixture( b2Fixture* fixture, const b2Vec2& point, const b2Vec2& normal, float fraction ) override
+    {
+        const PhysicsBody* physicsBody = static_cast<const PhysicsBody*>( fixture->GetBody()->GetUserData() );
+
+        if ( (fixture->IsSensor() == false) && (dynamic_cast<const ConstElementLine*>( physicsBody ) != nullptr) )
+        {
+            m_blocked = true;
+            return 0.0F; // terminate, one wall is enough
+        }
+
+        return -1.0F; // ignore creatures and energy sources
+    }
+
+    bool IsBlocked() const { return m_blocked; }
+
+private:
+    bool m_blocked;
+};
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
 class QueryCallback : public b2QueryCallback
 {
 public:
@@ -45,6 +85,7 @@ public:
 ******************************************************************************/
 World::World( const std::string& name, ObjectNode* parent ) :
     Object( name, parent ),
+    ScentBlockedByWalls( this, "ScentBlockedByWalls", true, codeframe::cPropertyInfo().Kind( codeframe::KIND_LOGIC ).Description("Walls stop the scent of energy sources") ),
     m_GroundBody( nullptr ),
     m_MouseJoint( nullptr ),
     m_Gravity( 0.f, 0.f ),
@@ -215,8 +256,10 @@ void World::synchronize()
   * @brief
  **
 ******************************************************************************/
-void World::MouseDown(const float x, const float y)
+EntityShell* World::MouseDown(const float x, const float y)
 {
+    EntityShell* picked = nullptr;
+
     if( m_entitySelMode == false )
     {
         m_entitySelMode = true;
@@ -245,9 +288,13 @@ void World::MouseDown(const float x, const float y)
                 entShell->Selection().Select();
 
                 body->SetAwake( true );
+
+                picked = entShell;
             }
         }
     }
+
+    return picked;
 }
 
 /*****************************************************************************/
@@ -325,5 +372,107 @@ void World::CalculateRays()
                 entity->Vision().CastRays(m_World, entity->GetPhysicalPoint());
             }
         }
+    }
+
+    CalculateScent();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Every active energy source spreads a scent falling with distance,
+  *        creatures sense it at two points in front of them
+ **
+******************************************************************************/
+void World::CalculateScent()
+{
+    struct ScentSource
+    {
+        b2Vec2 position; // pixels
+        float  strength;
+    };
+
+    std::vector<ScentSource> sources;
+
+    for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    {
+        if ( BodyIterator->GetType() == b2_staticBody )
+        {
+            const EnergyPoint* point = dynamic_cast<const EnergyPoint*>( static_cast<const PhysicsBody*>( BodyIterator->GetUserData() ) );
+
+            if ( ((const EnergyPoint*)nullptr != point) && (point->ScentStrength() > 0.0F) )
+            {
+                sources.push_back( { PhysicsBody::sDescriptor::Meters2Pixels( BodyIterator->GetPosition() ), point->ScentStrength() } );
+            }
+        }
+    }
+
+    static const float DEGTORAD         = 0.0174532925199432957F;
+    static const float SCENT_NEGLIGIBLE = 0.0001F; // about 3x Range away
+
+    for ( b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    {
+        if ( BodyIterator->GetType() != b2_dynamicBody )
+        {
+            continue;
+        }
+
+        Entity* entity = static_cast<Entity*>( BodyIterator->GetUserData() );
+
+        if ( (Entity*)nullptr == entity )
+        {
+            continue;
+        }
+
+        EntityScent& scent = entity->Scent();
+
+        const float  range    = std::max( (float)scent.Range, 1.0F );
+        const float  distance = (float)scent.SensorDistance;
+        const float  spread   = (float)scent.SensorAngle * DEGTORAD;
+        const float  heading  = -BodyIterator->GetAngle(); // same convention as the motion
+        const b2Vec2 center   = PhysicsBody::sDescriptor::Meters2Pixels( BodyIterator->GetPosition() );
+
+        const b2Vec2 sensorLeft ( center.x + distance * std::sin( heading + spread ), center.y + distance * std::cos( heading + spread ) );
+        const b2Vec2 sensorRight( center.x + distance * std::sin( heading - spread ), center.y + distance * std::cos( heading - spread ) );
+
+        float left  = 0.0F;
+        float right = 0.0F;
+
+        for ( const ScentSource& source : sources )
+        {
+            const b2Vec2 dl = sensorLeft  - source.position;
+            const b2Vec2 dr = sensorRight - source.position;
+
+            const float scentLeft  = source.strength * std::exp( -dl.LengthSquared() / (range * range) );
+            const float scentRight = source.strength * std::exp( -dr.LengthSquared() / (range * range) );
+
+            // Too weak to matter, no need to check for walls
+            if ( (scentLeft + scentRight) < SCENT_NEGLIGIBLE )
+            {
+                continue;
+            }
+
+            // One ray from the body center to the source, a wall in between stops the scent
+            if ( (bool)ScentBlockedByWalls == true )
+            {
+                const b2Vec2 from = PhysicsBody::sDescriptor::Pixels2Meters( center );
+                const b2Vec2 to   = PhysicsBody::sDescriptor::Pixels2Meters( source.position );
+
+                if ( (to - from).LengthSquared() > b2_epsilon )
+                {
+                    WallBlockCallback wallCheck;
+                    m_World.RayCast( &wallCheck, from, to );
+
+                    if ( wallCheck.IsBlocked() == true )
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            left  += scentLeft;
+            right += scentRight;
+        }
+
+        scent.SetScent( left, right );
     }
 }

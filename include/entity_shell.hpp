@@ -48,6 +48,10 @@ class EntityShell : public PhysicsBody, public DrawableObject
         EntityEnergy& Energy() { return m_energy; }
 
     private:
+        static constexpr uint8_t ENERGY_FILL_ALPHA = 180U;
+
+        static sf::Color EnergyColor(const float fill);
+
         b2Vec2               m_zeroVector;
         sf::CircleShape      m_triangle;
 

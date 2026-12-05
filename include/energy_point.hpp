@@ -8,7 +8,9 @@
 
 /*****************************************************************************/
 /**
-  * @brief Energy source that grows in place until a creature eats it
+  * @brief Energy source that grows in place until a creature eats it.
+  *        A permanent source rests after being eaten and grows again,
+  *        a not permanent one is removed.
  **
 ******************************************************************************/
 class EnergyPoint : public ConstElement, public DrawableObject
@@ -25,20 +27,31 @@ class EnergyPoint : public ConstElement, public DrawableObject
         codeframe::Property<float>                     Energy;
         codeframe::Property<float>                     MaxEnergy;
         codeframe::Property<float>                     GrowRate;
+        codeframe::Property<bool>                      Permanent;
+        codeframe::Property<int>                       RegrowDelay;
 
         void draw( sf::RenderTarget& target, sf::RenderStates states ) const override;
         void synchronize( b2Body& body ) override;
 
         bool IsEaten() const { return m_eaten; }
 
+        // 0..1, a fuller source smells stronger, a resting or eaten one does not smell
+        float ScentStrength() const;
+
     private:
         static constexpr float SENSOR_RADIUS = 10.0F; // pixels
         static constexpr float MIN_RADIUS    = 3.0F;  // pixels
 
-        void UpdateShape();
+        static const sf::Color ACTIVE_COLOR;
+        static const sf::Color DORMANT_COLOR;
 
-        sf::CircleShape m_shape;
-        bool            m_eaten;
+        void UpdateShape();
+        float TakeEnergy();
+
+        sf::CircleShape          m_shape;
+        bool                     m_eaten;
+        int                      m_dormantSteps;
+        codeframe::Point2D<int>  m_appliedPosition;
 };
 
 #endif // ENERGY_POINT_HPP_INCLUDED

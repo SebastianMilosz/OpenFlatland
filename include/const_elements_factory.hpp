@@ -21,6 +21,10 @@ class ConstElementsFactory : public codeframe::ObjectContainer
         smart_ptr<ConstElement> Create( smart_ptr<ConstElement> );
         smart_ptr<ConstElement> CreateLine( codeframe::Point2D<int> sPoint, codeframe::Point2D<int> ePoint );
 
+        // Removes the physics body before the object, used by every delete path
+        using codeframe::ObjectContainer::Dispose;
+        bool Dispose( smart_ptr<codeframe::ObjectNode> obj ) override;
+
         signal1< smart_ptr<ConstElement> > signalElementAdd;
         signal1< smart_ptr<ConstElement> > signalElementDel;
 

@@ -22,8 +22,16 @@ class EntityFactory : public codeframe::ObjectContainer
 
         smart_ptr<Entity> Create( int x, int y, int z );
 
+        // Removes the physics body before the object, used by every delete path
+        using codeframe::ObjectContainer::Dispose;
+        bool Dispose( smart_ptr<codeframe::ObjectNode> obj ) override;
+
         signal1< smart_ptr<Entity> > signalEntityAdd;
         signal1< smart_ptr<Entity> > signalEntityDel;
+        signal1< codeframe::Point2D<int> > signalEntityDied; ///< Position [px], only for death by starvation
+
+        // Creature owning the given shell, invalid when it is not in the factory (anymore)
+        smart_ptr<Entity> Find( const EntityShell* shell );
 
         void CalculateNeuralNetworks();
         void UpdateLife();

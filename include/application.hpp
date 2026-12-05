@@ -7,6 +7,7 @@
 #include "entity_factory.hpp"
 #include "const_elements_factory.hpp"
 #include "energy_points_factory.hpp"
+#include "environment_editor.hpp"
 #include "font_factory.hpp"
 #include "gui_widgets_layer.hpp"
 #include "entity.hpp"
@@ -41,6 +42,8 @@ class Application : public codeframe::Object
             ConstElementsFactory    m_ConstElementsFactory;
             FontFactory             m_FontFactory;
             EnergyPointsFactory     m_EnergyPointsFactory; // last, configs load children by position
+            EnvironmentEditor       m_EnvironmentEditor;   // not a codeframe object, not stored
+            const EntityShell*      m_editEntity = nullptr; // creature picked in edit mode, address only
 
             // Temporary
             int lineCreateState;

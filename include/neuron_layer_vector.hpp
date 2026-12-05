@@ -26,6 +26,7 @@ class NeuronLayerVector : public NeuronLayer
         uint32_t size() const override;
         void GiveData(thrust::host_vector<float>& vectData) override;
         uint32_t TakeData(thrust::host_vector<float>& vectData, uint32_t vectPos) override;
+        std::string GetLink() const override { return Data.ConstInfo().GetReferencePath(); }
 
     private:
         float m_Max;

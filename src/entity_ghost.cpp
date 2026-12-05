@@ -2,6 +2,8 @@
 
 #include <LoggerUtilities.h>
 
+#include <algorithm>
+
 /*****************************************************************************/
 /**
   * @brief
@@ -9,7 +11,11 @@
 ******************************************************************************/
 EntityGhost::EntityGhost( const std::string& name, int x, int y ) :
     EntityShell( name, x, y ),
-    m_NeuronEngine( "NeuronEngine", this )
+    m_NeuronEngine( "NeuronEngine", this ),
+    m_scent( this ),
+    m_prevEnergy( 0.0F ),
+    m_prevEnergyValid( false ),
+    m_prevScent( 0.0F )
 {
     //ctor
 }
@@ -21,7 +27,11 @@ EntityGhost::EntityGhost( const std::string& name, int x, int y ) :
 ******************************************************************************/
 EntityGhost::EntityGhost(const EntityGhost& other) :
     EntityShell( other ),
-    m_NeuronEngine( "NeuronEngine", this )
+    m_NeuronEngine( "NeuronEngine", this ),
+    m_scent( this ),
+    m_prevEnergy( 0.0F ),
+    m_prevEnergyValid( false ),
+    m_prevScent( 0.0F )
 {
     //copy ctor
 }
@@ -45,5 +55,31 @@ EntityGhost& EntityGhost::operator=(const EntityGhost& rhs)
 ******************************************************************************/
 void EntityGhost::CalculateNeuralNetworks()
 {
+    // Reward is the energy gained since the last step (eating), starting energy is not a reward.
+    // A rising scent (getting closer to food) is a small reward too, it links the
+    // energy colour seen by vision with moving toward it long before the first meal.
+    float reward = 0.0F;
+
+    const float scent = m_scent.GetTotal();
+
+    if (Energy().IsInitialized() == true)
+    {
+        const float energy = (float)Energy().Energy;
+
+        if (m_prevEnergyValid == true)
+        {
+            const float eatReward   = (energy - m_prevEnergy) / REWARD_ENERGY_SCALE;
+            const float scentReward = (scent - m_prevScent) * (float)m_scent.RewardGain;
+
+            reward = std::clamp(std::max(eatReward, 0.0F) + std::max(scentReward, 0.0F), 0.0F, 1.0F);
+        }
+
+        m_prevEnergy      = energy;
+        m_prevEnergyValid = true;
+    }
+
+    m_prevScent = scent;
+
+    m_NeuronEngine.SetReward(reward);
     m_NeuronEngine.Calculate();
 }

@@ -15,6 +15,7 @@ class EntityEnergy : public PhysicsBody
 
         codeframe::Property<float> Energy;
         codeframe::Property<float> Metabolism;
+        codeframe::Property<float> FullEnergy;
         codeframe::Property< thrust::host_vector<float> > EnergyVector;
 
         const thrust::host_vector<float>& GetConstEnergyVector() const;
@@ -27,9 +28,22 @@ class EntityEnergy : public PhysicsBody
         bool IsInitialized() const { return m_initialized; }
         bool IsDepleted() const;
 
+        // 0..1 of FullEnergy, used for the fill colour of the creature
+        float GetFill() const;
+
+        // Eating, counted for the life statistics
+        void AddEnergy(const float energy);
+
+        uint32_t GetAgeSteps()     const { return m_ageSteps; }
+        uint32_t GetMeals()        const { return m_meals; }
+        float    GetEnergyGained() const { return m_energyGained; }
+
     private:
         thrust::host_vector<float> m_energyDataVector;
         bool                       m_initialized;
+        uint32_t                   m_ageSteps;
+        uint32_t                   m_meals;
+        float                      m_energyGained;
 };
 
 #endif // ENTITY_ENERGY_HPP_INCLUDED

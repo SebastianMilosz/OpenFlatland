@@ -50,7 +50,48 @@ void ArtificialNeuronEngine::CreateDefaultWiring()
 
     (void)inputs.Create ( "NeuronLayerRay"   , "NeuronLayerRayObj"   , { codeframe::VariantValue("href", "../../../Vision.VisionVector") } );
     (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Energy.EnergyVector") } );
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Scent.ScentVector") } );
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionVector") } ); // own motor command, previous step
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionSense") } );  // real movement
     (void)outputs.Create( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionVector") } );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void ArtificialNeuronEngine::EnsureVectorInput(const std::string& link)
+{
+    // First layer with this link is kept, input synapses address inputs by position
+    int first = -1;
+
+    for (unsigned int n = 0U; (n < m_InputsObjects.Count()) && (first < 0); n++)
+    {
+        smart_ptr<NeuronLayer> layer = smart_dynamic_pointer_cast<NeuronLayer>(m_InputsObjects.Get(n));
+
+        if (smart_ptr_isValid(layer) && (layer->GetLink() == link))
+        {
+            first = (int)n;
+        }
+    }
+
+    // Extra copies (added by an older build) are removed, backward because Dispose erases
+    for (int n = (int)m_InputsObjects.Count() - 1; n > first; n--)
+    {
+        smart_ptr<NeuronLayer> layer = smart_dynamic_pointer_cast<NeuronLayer>(m_InputsObjects.Get(n));
+
+        if ((first >= 0) && smart_ptr_isValid(layer) && (layer->GetLink() == link))
+        {
+            (void)m_InputsObjects.Dispose(layer);
+        }
+    }
+
+    if (first < 0)
+    {
+        codeframe::ObjectNode& inputs = m_InputsObjects;
+        (void)inputs.Create( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", link) } );
+    }
 }
 
 /*****************************************************************************/

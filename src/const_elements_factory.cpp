@@ -45,6 +45,23 @@ smart_ptr<ConstElement> ConstElementsFactory::CreateLine( codeframe::Point2D<int
   * @brief
  **
 ******************************************************************************/
+bool ConstElementsFactory::Dispose( smart_ptr<codeframe::ObjectNode> obj )
+{
+    smart_ptr<ConstElement> element = smart_dynamic_pointer_cast<ConstElement>( obj );
+
+    if ( smart_ptr_isValid( element ) )
+    {
+        signalElementDel.Emit( element );
+    }
+
+    return ObjectContainer::Dispose( obj );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
 smart_ptr<codeframe::Object> ConstElementsFactory::Create(
                                                      const std::string& className,
                                                      const std::string& objName,

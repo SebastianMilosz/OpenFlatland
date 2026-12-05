@@ -19,6 +19,7 @@ EntityMotion::EntityMotion(codeframe::ObjectNode* parent) :
     MoveCost        ( this, "MoveCost"        , 0.25F , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step at full speed") ),
     MaxForward      ( this, "MaxForward"      , 2.0F  , cPropertyInfo().Kind(KIND_REAL).Description("Forward speed at full motor rate [m/s]") ),
     MaxRotation     ( this, "MaxRotation"     , 180.0F, cPropertyInfo().Kind(KIND_REAL).Description("Rotation speed at full motor rate [deg/s]") ),
+    MotionSense     ( this, "MotionSense"     , thrust::host_vector<float>(SENSE_CNT, 0.0F), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Measured movement -1..1: forward speed, rotation speed")),
     m_velocityRotationPrew(0.0F),
     m_velocityForwardPrew(0.0F)
 {
@@ -34,6 +35,9 @@ EntityMotion::EntityMotion(codeframe::ObjectNode* parent) :
 void EntityMotion::synchronize(b2Body& body)
 {
     static const float DEGTORAD = 0.0174532925199432957F;
+
+    // Measured before the new command is applied, so it is the result of the last physics step
+    MeasureMotion(body);
 
     // Output layer takes its size from this vector, keep room for all motor neurons
     if (MotionVector.GetConstValue().size() != MOTOR_CNT)
@@ -84,4 +88,31 @@ void EntityMotion::synchronize(b2Body& body)
         m_velocityRotationPrew = 0.0F;
         m_velocityForwardPrew  = 0.0F;
     }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Real movement after physics (walls, no energy), not the command
+ **
+******************************************************************************/
+void EntityMotion::MeasureMotion( const b2Body& body )
+{
+    static const float RADTODEG = 57.295779513082320876F;
+
+    const float  angle   = -body.GetAngle();
+    const b2Vec2 heading( std::sin(angle), std::cos(angle) ); // same convention as the motion command
+    const b2Vec2 velocity = body.GetLinearVelocity();
+
+    const float forwardSpeed  = velocity.x * heading.x + velocity.y * heading.y;
+    const float rotationSpeed = body.GetAngularVelocity() * RADTODEG;
+
+    thrust::host_vector<float>& sense = MotionSense.GetValue();
+
+    if (sense.size() != SENSE_CNT)
+    {
+        sense.resize(SENSE_CNT, 0.0F);
+    }
+
+    sense[SENSE_FORWARD]  = ((float)MaxForward  > 0.0F) ? std::clamp(forwardSpeed  / (float)MaxForward , -1.0F, 1.0F) : 0.0F;
+    sense[SENSE_ROTATION] = ((float)MaxRotation > 0.0F) ? std::clamp(rotationSpeed / (float)MaxRotation, -1.0F, 1.0F) : 0.0F;
 }

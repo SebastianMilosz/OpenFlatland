@@ -26,6 +26,9 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
                  EnergyPointsFactory( const std::string& name, ObjectNode* parent );
         virtual ~EnergyPointsFactory() = default;
 
+        codeframe::Property<bool                   > RandomSpawn;
+        codeframe::Property<bool                   > SeedOnDeath;
+        codeframe::Property<bool                   > SeedPermanent;
         codeframe::Property<int                    > MaxCount;
         codeframe::Property<float                  > SpawnChance;
         codeframe::Property< codeframe::Point2D<int> > AreaStart;
@@ -34,9 +37,17 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
         codeframe::Property<float                  > MaxEnergy;
         codeframe::Property<float                  > GrowRate;
 
-        smart_ptr<EnergyPoint> CreatePoint( const codeframe::Point2D<int>& position );
+        // Manually placed sources are permanent, randomly spawned ones are removed when eaten
+        smart_ptr<EnergyPoint> CreatePoint( const codeframe::Point2D<int>& position, const bool permanent = true );
+
+        // Removes the physics body before the object, used by every delete path
+        using codeframe::ObjectContainer::Dispose;
+        bool Dispose( smart_ptr<codeframe::ObjectNode> obj ) override;
 
         void Update();
+
+        // A starved creature leaves an energy source where it died
+        void SeedFromDeath( codeframe::Point2D<int> position );
 
         signal1< smart_ptr<ConstElement> > signalElementAdd;
         signal1< smart_ptr<ConstElement> > signalElementDel;

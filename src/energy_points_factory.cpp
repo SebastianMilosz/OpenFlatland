@@ -1,5 +1,7 @@
 #include "energy_points_factory.hpp"
 
+#include <utilities/LoggerUtilities.h>
+
 #include <algorithm>
 #include <chrono>
 
@@ -12,6 +14,9 @@ using namespace codeframe;
 ******************************************************************************/
 EnergyPointsFactory::EnergyPointsFactory( const std::string& name, ObjectNode* parent ) :
     ObjectContainer( name, parent ),
+    RandomSpawn  ( this, "RandomSpawn"  , false                , cPropertyInfo().Kind( KIND_LOGIC   ).Description("Spawn energy points at random positions") ),
+    SeedOnDeath  ( this, "SeedOnDeath"  , true                 , cPropertyInfo().Kind( KIND_LOGIC   ).Description("A starved creature leaves an energy source") ),
+    SeedPermanent( this, "SeedPermanent", false                , cPropertyInfo().Kind( KIND_LOGIC   ).Description("Seeded source regrows after eaten, otherwise eaten once") ),
     MaxCount     ( this, "MaxCount"     , 20                   , cPropertyInfo().Kind( KIND_NUMBER  ).Description("Maximum number of energy points") ),
     SpawnChance  ( this, "SpawnChance"  , 0.01F                , cPropertyInfo().Kind( KIND_REAL    ).Description("Chance to spawn a point per step") ),
     AreaStart    ( this, "AreaStart"    , Point2D<int>(0, 0)   , cPropertyInfo().Kind( KIND_2DPOINT ).Description("Spawn area top left") ),
@@ -28,17 +33,49 @@ EnergyPointsFactory::EnergyPointsFactory( const std::string& name, ObjectNode* p
   * @brief
  **
 ******************************************************************************/
-smart_ptr<EnergyPoint> EnergyPointsFactory::CreatePoint( const codeframe::Point2D<int>& position )
+smart_ptr<EnergyPoint> EnergyPointsFactory::CreatePoint( const codeframe::Point2D<int>& position, const bool permanent )
 {
     smart_ptr<EnergyPoint> obj = smart_ptr<EnergyPoint>( new EnergyPoint( "point", position ) );
 
     obj->Energy    = (float)InitialEnergy;
     obj->MaxEnergy = (float)MaxEnergy;
     obj->GrowRate  = (float)GrowRate;
+    obj->Permanent = permanent;
 
     (void)InsertObject( obj );
     signalElementAdd.Emit( obj );
     return obj;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+bool EnergyPointsFactory::Dispose( smart_ptr<codeframe::ObjectNode> obj )
+{
+    smart_ptr<ConstElement> element = smart_dynamic_pointer_cast<ConstElement>( obj );
+
+    if (smart_ptr_isValid( element ))
+    {
+        signalElementDel.Emit( element );
+    }
+
+    return ObjectContainer::Dispose( obj );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EnergyPointsFactory::SeedFromDeath( codeframe::Point2D<int> position )
+{
+    if ((bool)SeedOnDeath == true)
+    {
+        (void)CreatePoint( position, (bool)SeedPermanent );
+        LOGGER( LOG_INFO << "Energy source seeded at " << position.X() << ";" << position.Y() );
+    }
 }
 
 /*****************************************************************************/
@@ -85,7 +122,6 @@ void EnergyPointsFactory::RemoveEaten()
 
         if (smart_ptr_isValid( point ) && point->IsEaten())
         {
-            signalElementDel.Emit( point );
             (void)Dispose( point );
         }
     }
@@ -98,7 +134,7 @@ void EnergyPointsFactory::RemoveEaten()
 ******************************************************************************/
 void EnergyPointsFactory::Spawn()
 {
-    if ((int)ValidCount() >= (int)MaxCount)
+    if (((bool)RandomSpawn == false) || ((int)ValidCount() >= (int)MaxCount))
     {
         return;
     }
@@ -116,7 +152,7 @@ void EnergyPointsFactory::Spawn()
     std::uniform_int_distribution<int> posX(std::min(areaStart.X(), areaEnd.X()), std::max(areaStart.X(), areaEnd.X()));
     std::uniform_int_distribution<int> posY(std::min(areaStart.Y(), areaEnd.Y()), std::max(areaStart.Y(), areaEnd.Y()));
 
-    (void)CreatePoint( Point2D<int>(posX(m_generator), posY(m_generator)) );
+    (void)CreatePoint( Point2D<int>(posX(m_generator), posY(m_generator)), false );
 }
 
 /*****************************************************************************/

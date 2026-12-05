@@ -7,6 +7,7 @@
 #include <utilities/MathUtilities.h>
 #include <utilities/LoggerUtilities.h>
 #include <SFML/Graphics.hpp>
+#include <imgui.h>
 
 /*****************************************************************************/
 /**
@@ -28,6 +29,7 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_ConstElementsFactory("ConstElementsFactory", this),
     m_FontFactory("FontFactory", this),
     m_EnergyPointsFactory("EnergyPointsFactory", this),
+    m_EnvironmentEditor(m_ConstElementsFactory, m_EnergyPointsFactory),
     lineCreateState(0)
 {
     std::string applicationId  = "0.01";
@@ -57,8 +59,12 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::SetObject);
     m_ConstElementsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_ConstElementsFactory.signalElementDel.connect(&m_World, &World::DelConst);
+    m_ConstElementsFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
     m_EnergyPointsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
     m_EnergyPointsFactory.signalElementDel.connect(&m_World, &World::DelConst);
+    m_EntityFactory.signalEntityDied.connect(&m_EnergyPointsFactory, &EnergyPointsFactory::SeedFromDeath);
+    m_EnergyPointsFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
 
     m_Widgets.GetInformationWidget().SetEntityFactory(m_EntityFactory);
 
@@ -146,9 +152,45 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
         }
     }
 
+    else if (const auto* eventMousePressed = event->getIf<sf::Event::MouseButtonPressed>())
+    {
+        if ((eventMousePressed->button == sf::Mouse::Button::Left) && (m_Widgets.MouseOnGui() == false))
+        {
+            if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_EDIT_WORLD)
+            {
+                // Creatures first, they are selected and dragged by the world
+                const EntityShell* entity = m_World.MouseDown(worldPos.x, worldPos.y);
+
+                if (entity != nullptr)
+                {
+                    m_EnvironmentEditor.Deselect();
+                    m_editEntity = entity;
+                }
+                else
+                {
+                    m_editEntity = nullptr;
+
+                    // Pick radius of 8 screen pixels, independent of the zoom
+                    const float pixelToWorld = m_Window.getView().getSize().x / (float)m_Window.getSize().x;
+                    m_EnvironmentEditor.MouseDown(worldPos, 8.0F * pixelToWorld);
+                }
+            }
+            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ENTITY)
+            {
+                // One creature per click
+                (void)m_EntityFactory.Create(worldPos.x, worldPos.y, 0);
+            }
+            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ENERGY)
+            {
+                (void)m_EnergyPointsFactory.CreatePoint(codeframe::Point2D<int>(worldPos));
+            }
+        }
+    }
+
     else if (event->is<sf::Event::MouseButtonReleased>())
     {
         m_World.MouseUp(worldPos.x, worldPos.y);
+        m_EnvironmentEditor.MouseUp();
 
         if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
         {
@@ -163,6 +205,7 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
     else if (event->is<sf::Event::MouseMoved>())
     {
         m_World.MouseMove(worldPos.x, worldPos.y);
+        m_EnvironmentEditor.MouseMove(worldPos);
 
         if(m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
         {
@@ -176,6 +219,35 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
     else if (const auto* eventKeyPressed = event->getIf<sf::Event::KeyPressed>())
     {
         m_Widgets.GetVisionViewerWidget().OnKeyPressed(eventKeyPressed->code);
+
+        // Keys typed into GUI fields (e.g. property editor) must not edit the world
+        if ((ImGui::GetIO().WantCaptureKeyboard == false) &&
+            (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_EDIT_WORLD))
+        {
+            if (eventKeyPressed->code == sf::Keyboard::Key::Delete)
+            {
+                if (m_EnvironmentEditor.HasSelection())
+                {
+                    m_EnvironmentEditor.DeleteSelected();
+                }
+                else if (m_editEntity != nullptr)
+                {
+                    // The creature may have died meanwhile, only an existing one is removed
+                    smart_ptr<Entity> entity = m_EntityFactory.Find(m_editEntity);
+
+                    if (smart_ptr_isValid(entity))
+                    {
+                        (void)m_EntityFactory.Dispose(entity);
+                    }
+                    m_editEntity = nullptr;
+                }
+            }
+            else if (eventKeyPressed->code == sf::Keyboard::Key::Escape)
+            {
+                m_EnvironmentEditor.Deselect();
+                m_editEntity = nullptr;
+            }
+        }
     }
 
     else if (const auto* eventKeyPressed = event->getIf<sf::Event::KeyReleased>())
@@ -203,13 +275,9 @@ void Application::ProcesseLogic()
     {
         if (sf::Mouse::isButtonPressed( sf::Mouse::Button::Left ))
         {
-            if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ENTITY)
+            if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_SEL_ENTITY)
             {
-                m_EntityFactory.Create(worldPos.x, worldPos.y, 0);
-            }
-            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_SEL_ENTITY)
-            {
-                m_World.MouseDown(worldPos.x, worldPos.y);
+                (void)m_World.MouseDown(worldPos.x, worldPos.y);
             }
             else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
             {
@@ -257,7 +325,15 @@ void Application::ProcesseLogic()
     m_EnergyPointsFactory.Update();
     m_EntityFactory.UpdateLife();
 
+    // Selection highlight belongs to the edit mode only
+    if (m_Widgets.GetMouseModeId() != GUIWidgetsLayer::MOUSE_MODE_EDIT_WORLD)
+    {
+        m_EnvironmentEditor.Deselect();
+    }
+    m_EnvironmentEditor.Update();
+
     m_World.draw(m_Window, sf::RenderStates::Default);
+    m_Window.draw(m_EnvironmentEditor);
 
     if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
     {

@@ -7,6 +7,7 @@
 
 #include "entity.hpp"
 #include "const_element.hpp"
+#include "energy_point.hpp"
 #include "drawable_object.hpp"
 
 class World : public codeframe::Object, public DrawableObject
@@ -18,6 +19,8 @@ class World : public codeframe::Object, public DrawableObject
                  World( const std::string& name, ObjectNode* parent );
         virtual ~World() = default;
 
+        codeframe::Property<bool> ScentBlockedByWalls;
+
         void AddShell( smart_ptr<Entity>       entity );
 		void DelShell( smart_ptr<Entity>       entity );
         void AddConst( smart_ptr<ConstElement> constElement );
@@ -28,7 +31,7 @@ class World : public codeframe::Object, public DrawableObject
         void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
         void synchronize();
 
-        void MouseDown(const float x, const float y);
+        EntityShell* MouseDown(const float x, const float y); // picked creature or nullptr
         void MouseUp(const float x, const float y);
         void MouseMove(const float x, const float y);
 
@@ -38,6 +41,7 @@ class World : public codeframe::Object, public DrawableObject
         b2Body* GetBodyAtMouse(const float x, const float y);
         void DestroyBody( PhysicsBody::sDescriptor& desc );
         void CalculateRays();
+        void CalculateScent();
 
         b2Body*         m_GroundBody;
         b2MouseJoint*   m_MouseJoint;
