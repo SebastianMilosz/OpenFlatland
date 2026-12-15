@@ -20,6 +20,7 @@ class EntityMotion : public PhysicsBody
         codeframe::Property<float> MoveCost;
         codeframe::Property<float> MaxForward;
         codeframe::Property<float> MaxRotation;
+        codeframe::Property<float> MotorRateFull;
         codeframe::Property< thrust::host_vector<float> > MotionSense;
 
         void synchronize( b2Body& body ) override;

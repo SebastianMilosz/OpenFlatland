@@ -23,8 +23,6 @@ ConstElementLine::ConstElementLine( const std::string& name, codeframe::Point2D<
     GetDescriptor().FixtureDef.friction = 0.f;
     GetDescriptor().FixtureDef.restitution = 1.f;
     GetDescriptor().FixtureDef.shape = GetDescriptor().Shape;
-
-    UpdateVertices();
 }
 
 /*****************************************************************************/
@@ -70,25 +68,19 @@ b2EdgeShape* ConstElementLine::CreateShape( const codeframe::Point2D<int>& start
   * @brief
  **
 ******************************************************************************/
-void ConstElementLine::UpdateVertices()
+void ConstElementLine::draw( sf::RenderTarget& target, sf::RenderStates states ) const
 {
+    // Drawn from the properties, so edits show also while the simulation is paused
     const Point2D<int>& startPoint = StartPoint.GetConstValue();
     const Point2D<int>& endPoint   = EndPoint.GetConstValue();
 
-    m_line[0].position = sf::Vector2f( (float)startPoint.X(), (float)startPoint.Y() );
-    m_line[0].color    = sf::Color::Red;
-    m_line[1].position = sf::Vector2f( (float)endPoint.X(), (float)endPoint.Y() );
-    m_line[1].color    = sf::Color::Red;
-}
+    const sf::Vertex line[2] =
+    {
+        sf::Vertex{ sf::Vector2f( (float)startPoint.X(), (float)startPoint.Y() ), sf::Color::Red },
+        sf::Vertex{ sf::Vector2f( (float)endPoint.X()  , (float)endPoint.Y()   ), sf::Color::Red }
+    };
 
-/*****************************************************************************/
-/**
-  * @brief
- **
-******************************************************************************/
-void ConstElementLine::draw( sf::RenderTarget& target, sf::RenderStates states ) const
-{
-    target.draw( m_line, 2, sf::PrimitiveType::Lines );
+    target.draw( line, 2, sf::PrimitiveType::Lines, states );
 }
 
 /*****************************************************************************/
@@ -123,6 +115,4 @@ void ConstElementLine::synchronize( b2Body& body )
         m_appliedStart = startPoint;
         m_appliedEnd   = endPoint;
     }
-
-    UpdateVertices();
 }

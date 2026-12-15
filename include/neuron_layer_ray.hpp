@@ -38,76 +38,10 @@ class NeuronLayerRay : public NeuronLayer
         std::string GetLink() const override { return Data.ConstInfo().GetReferencePath(); }
 
     private:
-        float m_MaxDistance;
-        float m_MinDistance;
-        float m_MaxFixture;
-        float m_MinFixture;
+        static constexpr float FIXTURE_MIN = 0.0F;
+        static constexpr float FIXTURE_MAX = 1.0F;
 
-        template<Layer LAYER>
-        struct copy_functor
-        {
-            public:
-                copy_functor(thrust::host_vector<float>& vect, float& max, float& min) :
-                    m_vect(vect),
-                    m_Max(max),
-                    m_Min(min)
-                {
-                }
-
-                __device__ __host__ void operator()(RayData& refData);
-
-            private:
-                thrust::host_vector<float>& m_vect;
-                float& m_Max;
-                float& m_Min;
-        };
-
-        struct marge_functor
-        {
-            public:
-                marge_functor(thrust::host_vector<float>& vect) :
-                    m_vect(vect)
-                    {
-                    }
-
-                template <typename Tuple>
-                __device__ __host__ void operator()(Tuple& value)
-                {
-                    m_vect.push_back(thrust::get<1>(value));
-                    m_vect.push_back(thrust::get<2>(value));
-                }
-
-            private:
-                thrust::host_vector<float>& m_vect;
-        };
-};
-
-/*****************************************************************************/
-/**
-  * @brief
- **
-******************************************************************************/
-template<>
-__device__ __host__ inline void NeuronLayerRay::copy_functor<NeuronLayerRay::Layer::LAYER_DISTANCE>::operator()(RayData& refData)
-{
-    m_Min = std::fmin(m_Min,refData.Distance);
-    m_Max = std::fmax(m_Max,refData.Distance);
-
-    m_vect.push_back(refData.Distance);
-};
-
-/*****************************************************************************/
-/**
-  * @brief
- **
-******************************************************************************/
-template<>
-__device__ __host__ inline void NeuronLayerRay::copy_functor<NeuronLayerRay::Layer::LAYER_FIXTURE>::operator()(RayData& refData)
-{
-    m_Min = std::fmin(m_Min,refData.Fixture);
-    m_Max = std::fmax(m_Max,refData.Fixture);
-
-    m_vect.push_back(refData.Fixture);
+        static float FoodSignal(const uint32_t fixture);
 };
 
 #endif // NEURON_LAYER_RAY_HPP_INCLUDED

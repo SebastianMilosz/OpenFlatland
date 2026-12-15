@@ -27,6 +27,7 @@ class AnnViewerWidget : public sigslot::has_slots<>
         ImVec2             m_cursorPos;
         smart_ptr<Entity>  m_objEntity;
         int                m_selectedNode = 0;
+        int                m_connectionView = 0;
 };
 
 

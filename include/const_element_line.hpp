@@ -32,9 +32,6 @@ class ConstElementLine : public ConstElement, public DrawableObject
 
     private:
         static b2EdgeShape* CreateShape( const codeframe::Point2D<int>& startPoint, const codeframe::Point2D<int>& endPoint );
-        void UpdateVertices();
-
-        sf::Vertex m_line[2];
 
         // Geometry the physics body was built with, edits are applied on change
         codeframe::Point2D<int> m_appliedStart;

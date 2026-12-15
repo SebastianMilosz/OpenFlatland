@@ -25,7 +25,13 @@ class Application : public codeframe::Object
         void ProcesseLogic();
 
     private:
+            static constexpr float STEP_TIME = 1.0F / 60.0F;          // simulated time of one step, as the physics step
+            inline static const sf::Time FRAME_STEP_BUDGET = sf::milliseconds(30); // GUI stays responsive at any speed
+            static constexpr int   PARALLEL_FROM_SPEED = 4;            // 4x and faster, and Max, run creatures in parallel
+
             void ZoomViewAt(sf::Vector2i pixel, sf::RenderWindow& window, const float zoom);
+            void SimulationStep();
+            void ProcesseExport();
 
             const float         m_zoomAmount;
 
@@ -44,6 +50,13 @@ class Application : public codeframe::Object
             EnergyPointsFactory     m_EnergyPointsFactory; // last, configs load children by position
             EnvironmentEditor       m_EnvironmentEditor;   // not a codeframe object, not stored
             const EntityShell*      m_editEntity = nullptr; // creature picked in edit mode, address only
+
+            // Simulation speed
+            sf::Clock               m_frameClock;
+            float                   m_stepAccumulator = 0.0F;
+            uint32_t                m_statSteps       = 0U;
+            float                   m_statSeconds     = 0.0F;
+            float                   m_lastStepsPerSecond = 0.0F;
 
             // Temporary
             int lineCreateState;

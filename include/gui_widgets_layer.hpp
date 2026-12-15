@@ -151,6 +151,15 @@ class GUIWidgetsLayer
         void        SetMouseModeId( int mode );
         int         GetMouseModeId();
 
+        // 0 = paused, > 0 = multiple of real time, < 0 = as fast as possible
+        int         GetSimulationSpeed() const;
+        void        SetSimulationStats( const float stepsPerSecond, const float realTimeFactor );
+
+        // Brain export buttons, the application does the export and reports back
+        enum ExportRequest { EXPORT_NONE = 0, EXPORT_BEST, EXPORT_SELECTED };
+        ExportRequest TakeExportRequest();
+        void          SetExportResult( const std::string& text );
+
         ConsoleWidget&          GetConsoleWidget() { return m_ConsoleWidget; }
         PropertyEditorWidget&   GetPropertyEditorWidget() { return m_PropertyEditorWidget; }
         AnnViewerWidget&        GetAnnViewerWidget() { return m_AnnViewerWidget; }
@@ -172,6 +181,13 @@ class GUIWidgetsLayer
         bool           m_VisionViewerWidgetOpen = false;
         bool           m_InformationWidgetOpen = false;
         bool           m_ToolboxOpen = false;
+
+        static constexpr int SIMULATION_SPEEDS[] = { 0, 1, 2, 4, 8, -1 };
+        int            m_SimulationSpeedIndex = 1; // real time
+        float          m_StepsPerSecond       = 0.0F;
+        float          m_RealTimeFactor       = 0.0F;
+        ExportRequest  m_ExportRequest        = EXPORT_NONE;
+        std::string    m_ExportResult;
 
         std::vector< sf::Rect<int> > m_guiRegions;
 

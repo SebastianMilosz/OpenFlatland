@@ -122,9 +122,47 @@
 				<Linker>
 				</Linker>
 			</Target>
+			<Target title="snn_inspect">
+				<Option output="../bin/OpenFlatland/tools/snn_inspect" prefix_auto="1" extension_auto="1" />
+				<Option working_dir="../bin/OpenFlatland/tools/" />
+				<Option object_output="../bin/OpenFlatland/obj/snn_inspect/" />
+				<Option type="1" />
+				<Option compiler="gcc" />
+				<Compiler>
+					<Add option="-O2" />
+					<Add option="-Wextra" />
+					<Add option="-std=gnu++17" />
+					<Add directory="libraries/snn-core/src" />
+				</Compiler>
+				<Linker>
+					<Add option="-s" />
+				</Linker>
+			</Target>
+			<Target title="snn_core_tests">
+				<Option output="../bin/OpenFlatland/test/snn_core_tests" prefix_auto="1" extension_auto="1" />
+				<Option working_dir="../bin/OpenFlatland/test/" />
+				<Option object_output="../bin/OpenFlatland/obj/snn_core_tests/" />
+				<Option type="1" />
+				<Option compiler="gcc" />
+				<Compiler>
+					<Add option="-O2" />
+					<Add option="-Wextra" />
+					<Add option="-std=gnu++17" />
+					<Add directory="libraries/snn-core/src" />
+				</Compiler>
+			</Target>
+			<Target title="snn_cuda">
+				<Option output="../bin/OpenFlatland/Release/snn_cuda" prefix_auto="1" extension_auto="1" />
+				<Option type="4" />
+				<Option compiler="gcc" />
+				<ExtraCommands>
+					<Add before="cmd /c call &quot;$(PROJECT_DIR)libraries\snn-core\cuda\build_cuda.bat&quot; &quot;$(PROJECT_DIR)build&quot;" />
+				</ExtraCommands>
+			</Target>
 		</Build>
 		<Compiler>
 			<Add option="-Wall" />
+			<Add option="-fopenmp" />
 			<Add option="-std=c17" />
 			<Add option="-std=c++14" />
 			<Add option="-fexceptions" />
@@ -148,8 +186,10 @@
 			<Add directory="libraries/codeframe-master/thirdparty/smartpointer" />
 			<Add directory="libraries/codeframe-master/thirdparty/plf_nanotimer-master" />
 			<Add directory="libraries/thrust" />
+			<Add directory="libraries/snn-core/include" />
 		</Compiler>
 		<Linker>
+			<Add option="-fopenmp" />
 			<Add option="-static-libstdc++" />
 			<Add option="-static-libgcc" />
 			<Add option="-static" />
@@ -167,7 +207,8 @@
 			<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 		</Linker>
 		<ExtraCommands>
-			<Add before="UpdateGitInfo.bat" />
+			<Add before="cmd /c &quot;$(PROJECT_DIR)UpdateGitInfo.bat&quot;" />
+			<Add after="cmd /c if exist build\snn_cuda.dll copy /y build\snn_cuda.dll &quot;$(TARGET_OUTPUT_DIR)&quot;" />
 		</ExtraCommands>
 		<Unit filename="include/ann_viewer_widget.hpp">
 			<Option target="Debug" />
@@ -334,6 +375,11 @@
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
 		</Unit>
+		<Unit filename="include/neural_population.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
 		<Unit filename="include/neuron_layer.hpp">
 			<Option target="Debug" />
 			<Option target="Release" />
@@ -379,7 +425,12 @@
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
 		</Unit>
-		<Unit filename="include/selectable_element.hpp" />
+		<Unit filename="include/selectable_element.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
 		<Unit filename="include/spiking_neural_network.hpp">
 			<Option target="Debug" />
 			<Option target="Release" />
@@ -395,91 +446,491 @@
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
 		</Unit>
-		<Unit filename="libraries/codeframe-master/include/base64.hpp" />
-		<Unit filename="libraries/codeframe-master/include/cxml.hpp" />
-		<Unit filename="libraries/codeframe-master/include/cxmlnode.hpp" />
-		<Unit filename="libraries/codeframe-master/include/extfundamental.hpp" />
-		<Unit filename="libraries/codeframe-master/include/extpoint2d.hpp" />
-		<Unit filename="libraries/codeframe-master/include/extthrust.hpp" />
-		<Unit filename="libraries/codeframe-master/include/extvector.hpp" />
-		<Unit filename="libraries/codeframe-master/include/instance_manager.hpp" />
-		<Unit filename="libraries/codeframe-master/include/propertyignorelist.hpp" />
-		<Unit filename="libraries/codeframe-master/include/reference_manager.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_console.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_identity.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_lua.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_container.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_dummy.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_list.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_multiple_selection.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_node.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_object_selection.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_path.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_base.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_info.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_iterator.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_list.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_multiple_selection.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_node.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_property_selection.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_register.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_selectable.hpp" />
-		<Unit filename="libraries/codeframe-master/include/serializable_storage.hpp" />
-		<Unit filename="libraries/codeframe-master/include/typedefs.hpp" />
-		<Unit filename="libraries/codeframe-master/include/typeinfo.hpp" />
-		<Unit filename="libraries/codeframe-master/include/typeinterface.hpp" />
-		<Unit filename="libraries/codeframe-master/include/utilities/DataTypesUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/FileUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/FilepathUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/HashUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/LoggerUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/MathUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/PerformanceUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/SysUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/TextUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/utilities/ThreadUtilities.h" />
-		<Unit filename="libraries/codeframe-master/include/xmlformatter.hpp" />
-		<Unit filename="libraries/codeframe-master/src/base64.cpp" />
-		<Unit filename="libraries/codeframe-master/src/cxml.cpp" />
-		<Unit filename="libraries/codeframe-master/src/cxmlnode.cpp" />
-		<Unit filename="libraries/codeframe-master/src/extpoint2d.cpp" />
+		<Unit filename="libraries/codeframe-master/include/base64.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/cxml.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/cxmlnode.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/extfundamental.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/extpoint2d.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/extthrust.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/extvector.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/instance_manager.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/propertyignorelist.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/reference_manager.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_console.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_identity.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_lua.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_container.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_dummy.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_list.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_multiple_selection.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_node.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_object_selection.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_path.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_base.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_info.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_iterator.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_list.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_multiple_selection.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_node.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_property_selection.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_register.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_selectable.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/serializable_storage.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/typedefs.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/typeinfo.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/typeinterface.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/DataTypesUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/FileUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/FilepathUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/HashUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/LoggerUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/MathUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/PerformanceUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/SysUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/TextUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/utilities/ThreadUtilities.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/include/xmlformatter.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/base64.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/cxml.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/cxmlnode.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/extpoint2d.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
 		<Unit filename="libraries/codeframe-master/src/extthrust.cpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
 		</Unit>
-		<Unit filename="libraries/codeframe-master/src/extvector.cpp" />
-		<Unit filename="libraries/codeframe-master/src/instance_manager.cpp" />
-		<Unit filename="libraries/codeframe-master/src/reference_manager.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_identity.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_lua.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object_container.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object_list.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object_multiple_selection.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object_node.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_object_selection.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_path.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_base.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_info.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_iterator.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_list.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_multiple_selection.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_property_selection.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_register.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_selectable.cpp" />
-		<Unit filename="libraries/codeframe-master/src/serializable_storage.cpp" />
-		<Unit filename="libraries/codeframe-master/src/typeinfo.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/FileUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/LoggerUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/MathUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/PerformanceUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/SysUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/utilities/ThreadUtilities.cpp" />
-		<Unit filename="libraries/codeframe-master/src/xmlformatter.cpp" />
+		<Unit filename="libraries/codeframe-master/src/extvector.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/instance_manager.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/reference_manager.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_identity.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_lua.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object_container.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object_list.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object_multiple_selection.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object_node.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_object_selection.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_path.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_base.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_info.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_iterator.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_list.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_multiple_selection.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_property_selection.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_register.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_selectable.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/serializable_storage.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/typeinfo.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/FileUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/LoggerUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/MathUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/PerformanceUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/SysUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/utilities/ThreadUtilities.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/src/xmlformatter.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
 		<Unit filename="libraries/codeframe-master/tests/catch.hpp">
 			<Option target="Test CodeFrame" />
 		</Unit>
@@ -501,11 +952,36 @@
 		<Unit filename="libraries/codeframe-master/tests/test_serializablelibmain.cpp">
 			<Option target="Test CodeFrame" />
 		</Unit>
-		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugiconfig.hpp" />
-		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugixml.cpp" />
-		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugixml.hpp" />
-		<Unit filename="libraries/codeframe-master/thirdparty/smartpointer/smartpointer.h" />
-		<Unit filename="libraries/codeframe-master/thirdparty/smartpointer/yasper.h" />
+		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugiconfig.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugixml.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/thirdparty/pugixml-1.7/src/pugixml.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/thirdparty/smartpointer/smartpointer.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
+		<Unit filename="libraries/codeframe-master/thirdparty/smartpointer/yasper.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="Test CodeFrame" />
+		</Unit>
 		<Unit filename="libraries/imgui-sfml/imconfig-SFML.h">
 			<Option target="Debug" />
 			<Option target="Release" />
@@ -550,6 +1026,69 @@
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="libraries/snn-core/cuda/build_cuda.bat">
+			<Option target="snn_cuda" />
+		</Unit>
+		<Unit filename="libraries/snn-core/cuda/snn_backend_cuda.cu">
+			<Option compile="0" />
+			<Option link="0" />
+			<Option target="snn_cuda" />
+		</Unit>
+		<Unit filename="libraries/snn-core/include/snn/snn_api.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_api.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_backend.h">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_backend_cpu.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_brain_file.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_internal.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/src/snn_kernels.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+			<Option target="snn_inspect" />
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/tests/snn_core_tests.cpp">
+			<Option target="snn_core_tests" />
+		</Unit>
+		<Unit filename="libraries/snn-core/tools/snn_inspect.cpp">
+			<Option target="snn_inspect" />
 		</Unit>
 		<Unit filename="libraries/imgui/imgui_tables.cpp">
 			<Option target="Debug" />
@@ -717,6 +1256,11 @@
 			<Option target="ReleaseMP" />
 		</Unit>
 		<Unit filename="src/information_widget.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/neural_population.cpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />

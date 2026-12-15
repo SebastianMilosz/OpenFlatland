@@ -1,0 +1,2 @@
+# Private neural core - encrypted with git-crypt
+libraries/snn-core/** filter=git-crypt diff=git-crypt

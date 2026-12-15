@@ -82,6 +82,9 @@ Application::Application(std::string name, sf::RenderWindow& window) :
 
     PERFORMANCE_ENTER( PERFORMANCE_LOAD_XML_FILE );
 
+    // Brain checkpoints next to the configuration, read when the creatures get their slots
+    NeuralPopulation::Instance().SetBrainDirectory(m_apiDir + std::string("/brains"));
+
     this->Storage().LoadFromFile(m_cfgFilePath);
     this->PulseChanged(true);
 
@@ -121,9 +124,11 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
         // Add fps note to performance log
         std::string note  = std::string("FPS="  ) + m_Widgets.GetInformationWidget().FpsToString();
                     note += std::string(", CNT=") + utilities::math::IntToStr(m_EntityFactory.Count());
+                    note += std::string(", SPS=") + utilities::math::IntToStr((int)m_lastStepsPerSecond);
         PerformanceLogger::GetInstance().AddNote(note);
 
         PERFORMANCE_ENTER( PERFORMANCE_SAVE_XML_FILE );
+        m_EntityFactory.SaveBrains();
         this->Storage().SaveToFile(m_cfgFilePath);
         PERFORMANCE_LEAVE( PERFORMANCE_SAVE_XML_FILE );
 
@@ -260,11 +265,76 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
 
 /*****************************************************************************/
 /**
+  * @brief Brain export requested in the toolbox, between simulation steps
+ **
+******************************************************************************/
+void Application::ProcesseExport()
+{
+    const GUIWidgetsLayer::ExportRequest request = m_Widgets.TakeExportRequest();
+
+    if (request == GUIWidgetsLayer::EXPORT_NONE)
+    {
+        return;
+    }
+
+    const std::string exportDir = m_apiDir + std::string("/export");
+    std::string       path;
+
+    if (request == GUIWidgetsLayer::EXPORT_BEST)
+    {
+        path = m_EntityFactory.ExportBest(exportDir);
+    }
+    else
+    {
+        smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>(m_EntityFactory.GetSelected());
+
+        if (smart_ptr_isValid(entity))
+        {
+            path = m_EntityFactory.ExportBrain(*entity, exportDir);
+        }
+    }
+
+    const std::size_t slash = path.find_last_of("/\\");
+    m_Widgets.SetExportResult(path.empty() ? std::string("Not exported, see log") :
+                              std::string("Saved ") + path.substr((slash == std::string::npos) ? 0U : slash + 1U));
+}
+
+/*****************************************************************************/
+/**
+  * @brief One simulation step of 1/60 s: physics, senses, networks, life
+ **
+******************************************************************************/
+void Application::SimulationStep()
+{
+    PERFORMANCE_ENTER( PERFORMANCE_BOX2D_FULL_PHYSIC_SYM );
+
+    /** Simulate the world */
+    m_World.PhysisStep(m_Window);
+
+    PERFORMANCE_LEAVE( PERFORMANCE_BOX2D_FULL_PHYSIC_SYM );
+
+    PERFORMANCE_ENTER( PERFORMANCE_CALCULATE_NEURONS );
+
+    m_EntityFactory.CalculateNeuralNetworks();
+
+    PERFORMANCE_LEAVE( PERFORMANCE_CALCULATE_NEURONS );
+
+    m_World.synchronize();
+
+    // Eaten points and dead creatures are removed outside of the Box2D step
+    m_EnergyPointsFactory.Update();
+    m_EntityFactory.UpdateLife();
+}
+
+/*****************************************************************************/
+/**
   * @brief
  **
 ******************************************************************************/
 void Application::ProcesseLogic()
 {
+    ProcesseExport();
+
     // get the current mouse position in the window
     sf::Vector2i pixelPos = sf::Mouse::getPosition(m_Window);
 
@@ -302,28 +372,62 @@ void Application::ProcesseLogic()
         }
     }
 
-    m_Window.clear();
+    // --- Simulation: fixed steps, as many as the chosen speed asks for ---
+    const float frameSeconds = m_frameClock.restart().asSeconds();
+    const int   speed        = m_Widgets.GetSimulationSpeed(); // 0 pause, >0 multiplier, <0 as fast as possible
+    uint32_t    steps        = 0U;
+    sf::Clock   budgetClock;
 
-    PERFORMANCE_ENTER( PERFORMANCE_BOX2D_FULL_PHYSIC_SYM );
+    // Parallel creatures pay off only when many steps run per frame, idle threads would busy wait
+    const bool parallel = (speed < 0) || (speed >= PARALLEL_FROM_SPEED);
+    m_World.SetParallel(parallel);
+    m_EntityFactory.SetParallel(parallel);
 
-    /** Simulate the world */
-    m_World.PhysisStep(m_Window);
+    if (speed > 0)
+    {
+        m_stepAccumulator += frameSeconds * (float)speed;
 
-    PERFORMANCE_LEAVE( PERFORMANCE_BOX2D_FULL_PHYSIC_SYM );
+        while ((m_stepAccumulator >= STEP_TIME) && (budgetClock.getElapsedTime() < FRAME_STEP_BUDGET))
+        {
+            SimulationStep();
+            m_stepAccumulator -= STEP_TIME;
+            steps++;
+        }
 
-    PERFORMANCE_ENTER( PERFORMANCE_CALCULATE_NEURONS );
+        // Machine can not keep up with the chosen speed, do not pile up a backlog
+        if (budgetClock.getElapsedTime() >= FRAME_STEP_BUDGET)
+        {
+            m_stepAccumulator = 0.0F;
+        }
+    }
+    else if (speed < 0)
+    {
+        do
+        {
+            SimulationStep();
+            steps++;
+        } while (budgetClock.getElapsedTime() < FRAME_STEP_BUDGET);
+    }
+    else
+    {
+        m_stepAccumulator = 0.0F;
+    }
 
-    m_EntityFactory.CalculateNeuralNetworks();
+    // Measured rate, shown in the toolbox
+    m_statSteps   += steps;
+    m_statSeconds += frameSeconds;
+    if (m_statSeconds >= 1.0F)
+    {
+        m_lastStepsPerSecond = (float)m_statSteps / m_statSeconds;
+        m_Widgets.SetSimulationStats( m_lastStepsPerSecond, m_lastStepsPerSecond * STEP_TIME );
+        m_statSteps   = 0U;
+        m_statSeconds = 0.0F;
+    }
 
-    PERFORMANCE_LEAVE( PERFORMANCE_CALCULATE_NEURONS );
-
+    // --- Rendering, once per frame ---
     PERFORMANCE_ENTER( PERFORMANCE_RENDER_GRAPHIC );
 
-    m_World.synchronize();
-
-    // Eaten points and dead creatures are removed outside of the Box2D step
-    m_EnergyPointsFactory.Update();
-    m_EntityFactory.UpdateLife();
+    m_Window.clear();
 
     // Selection highlight belongs to the edit mode only
     if (m_Widgets.GetMouseModeId() != GUIWidgetsLayer::MOUSE_MODE_EDIT_WORLD)

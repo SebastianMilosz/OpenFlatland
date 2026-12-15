@@ -56,6 +56,7 @@ set(OpenFlatland_AppSRC
     src/physics_body.cpp
     src/property_editor_widget.cpp
     src/spiking_neural_network.cpp
+    src/neural_population.cpp
     src/neuron_layer.cpp
     src/neuron_layer_container.cpp
     src/neuron_layer_ray.cpp
@@ -107,6 +108,10 @@ add_subdirectory(libraries/box2d )
 add_subdirectory(libraries/SFML )
 add_subdirectory(libraries/imgui-sfml )
 
+# Spiking neural network runtime, shared with applications that run exported brains
+set(SNN_CORE_TESTS OFF CACHE BOOL "Build the snn-core tests")
+add_subdirectory(libraries/snn-core )
+
 add_executable(OpenFlatland_App
     ${OpenFlatland_AppSRC}
 )
@@ -136,11 +141,16 @@ target_link_libraries( OpenFlatland_App
     sfml-system
     ImGui-SFML::ImGui-SFML
     box2d
+    snn_core
     lualib
     pthread
 )
 
 target_compile_options( OpenFlatland_App PRIVATE -Wall )
+
+# Creatures (networks, vision rays, scent) are calculated in parallel
+find_package( OpenMP REQUIRED )
+target_link_libraries( OpenFlatland_App OpenMP::OpenMP_CXX )
 
 if(MINGW)
 target_link_options( OpenFlatland_App PRIVATE -static -static-libgcc -static-libstdc++ )
@@ -156,3 +166,9 @@ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/arial.ttf
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/examples/OpenFlatland_cfg.xml
         DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
         
+# CUDA backend of the brains, next to the program. Without it the brains run on the CPU
+if(TARGET snn_cuda)
+    add_dependencies( OpenFlatland_App snn_cuda )
+    add_custom_command( TARGET OpenFlatland_App POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SNN_CUDA_LIBRARY} $<TARGET_FILE_DIR:OpenFlatland_App> )
+endif()

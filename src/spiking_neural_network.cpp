@@ -1,6 +1,12 @@
 #include "spiking_neural_network.hpp"
 
-#include <thrust/execution_policy.h>
+#include <utilities/LoggerUtilities.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
 
 using namespace codeframe;
 
@@ -11,44 +17,50 @@ using namespace codeframe;
 ******************************************************************************/
 SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* parent) :
     Model_SNN(name, parent),
-    CellPoolSize      (this, "CellPoolSize", Point2D<unsigned int>( 10U, 10U ), cPropertyInfo().Kind( KIND_2DPOINT, KIND_NUMBER ).Description("CellPoolSize")),
+    CellPoolSize      (this, "CellPoolSize", Point2D<unsigned int>( 32U, 32U ), cPropertyInfo().Kind( KIND_2DPOINT, KIND_NUMBER ).Description("Neuron grid, set by BrainSize of the creature factory")),
     NeuronSynapseLimit(this, "NeuronSynapseLimit", 100U, cPropertyInfo().Kind( KIND_NUMBER ).Description("NeuronSynapseLimit")),
     NeuronOutputLimit (this, "NeuronOutputLimit", 10U, cPropertyInfo().Kind( KIND_NUMBER ).Description("NeuronOutputLimit")),
     SynapseLink       (this, "SynapseLink"       , thrust::host_vector<float>(), cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("SynapseLink"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_Synapse.Link; },
-                        nullptr,
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_Synapse.Link, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Link; }
                       ),
     SynapseWeight     (this, "SynapseWeight"     , thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("SynapseWeight"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_Synapse.Weight; },
-                        nullptr,
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_Synapse.Weight, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Weight; }
                       ),
     SynapseStability  (this, "SynapseStability"  , thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("SynapseStability"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_Synapse.Stability; },
-                        nullptr,
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_Synapse.Stability, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Stability; }
                       ),
     IntegrateThreshold(this, "IntegrateThreshold", thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("IntegrateThreshold"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_IntegrateThreshold; },
-                        nullptr,
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_IntegrateThreshold, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_IntegrateThreshold; }
                       ),
     IntegrateLevel    (this, "IntegrateLevel"    , thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("IntegrateLevel"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_IntegrateLevel; },
-                        nullptr,
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_IntegrateLevel, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_IntegrateLevel; }
                       ),
     StdpRate          (this, "StdpRate"       , 0.02F, cPropertyInfo().Kind( KIND_REAL ).Description("Weight change per causal spike pair") ),
     RewardRate        (this, "RewardRate"     , 0.5F , cPropertyInfo().Kind( KIND_REAL ).Description("How strongly reward turns eligibility into weight") ),
     RefractorySteps   (this, "RefractorySteps", 3.0F , cPropertyInfo().Kind( KIND_REAL ).Description("Steps a neuron rests after a spike") ),
     Leak              (this, "Leak"           , 0.05F, cPropertyInfo().Kind( KIND_REAL ).Description("Membrane leak per step, 0.05 = about 20 steps") ),
-    m_generator(std::random_device()()),
-    m_populateDelay(0U),
-    m_reward(0.0F)
+    TargetRate        (this, "TargetRate"        , 0.03F, cPropertyInfo().Kind( KIND_REAL ).Description("Firing rate each neuron aims for, 0.03 = 3% of steps") ),
+    ThresholdAdaptRate(this, "ThresholdAdaptRate", 0.05F, cPropertyInfo().Kind( KIND_REAL ).Description("Threshold change per spike, 0 = fixed thresholds") ),
+    InhibitoryGain    (this, "InhibitoryGain"    , 3.0F , cPropertyInfo().Kind( KIND_REAL ).Description("Strength of inhibitory synapses relative to excitatory") ),
+    BrainFile         (this, "BrainFile"         , std::string(""), cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_TEXT ).Description("Brain checkpoint in the brain folder, written when the configuration is saved"),
+                        nullptr,
+                        [this](std::string value) { this->OnBrainFileLoaded(value); }
+                      ),
+    m_params(SnnDefaultModelParams()),
+    m_reward(0.0F),
+    m_hostCopyCurrent(true),
+    m_savingBrainFile(false)
 {
-    NeuronSynapseLimit.signalChanged.connect( this, &SpikingNeuralNetwork::OnNeuronSynapseLimit );
-    NeuronOutputLimit.signalChanged.connect( this, &SpikingNeuralNetwork::OnNeuronOutputLimit );
     CellPoolSize.signalChanged.connect( this, &SpikingNeuralNetwork::OnCellPoolSize );
 }
 
@@ -59,83 +71,153 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
 ******************************************************************************/
 SpikingNeuralNetwork::~SpikingNeuralNetwork()
 {
-    //dtor
+    NeuralPopulation::Instance().Release(m_slot);
 }
 
 /*****************************************************************************/
 /**
-  * @brief
- **
-******************************************************************************/
-void SpikingNeuralNetwork::OnNeuronSynapseLimit(codeframe::PropertyNode* prop)
-{
-    //Initialize(m_CurrentSize);
-}
-
-/*****************************************************************************/
-/**
-  * @brief
- **
-******************************************************************************/
-void SpikingNeuralNetwork::OnNeuronOutputLimit(codeframe::PropertyNode* prop)
-{
-    //Initialize(m_CurrentSize);
-}
-
-/*****************************************************************************/
-/**
-  * @brief
- **
-******************************************************************************/
-void SpikingNeuralNetwork::Resize(const uint32_t width, const uint32_t height)
-{
-
-}
-
-/*****************************************************************************/
-/**
-  * @brief
+  * @brief Resizes the host copy, the network moves to a slot of the new shape
+  *        on the next step.
+  *
+  * The old grid keeps its place at the bottom right corner of the new one:
+  * output neurons (last ones) and neuron types (columns from the right edge)
+  * stay the same, synapse sources are moved with their neurons. Growing adds
+  * empty neurons on the left and top, shrinking cuts there.
  **
 ******************************************************************************/
 void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
 {
+    const uint32_t oldW = m_CurrentSize.X();
+    const uint32_t oldH = m_CurrentSize.Y();
+    const uint32_t oldS = m_Synapse.Size;
+    const uint32_t oldN = oldW * oldH;
+    const uint32_t newN = w * h;
+    const uint32_t slim = std::min((uint32_t)NeuronSynapseLimit, static_cast<uint32_t>(MAX_SYNAPSE_CNT));
+
     m_CurrentSize = codeframe::Point2D<unsigned int>(w,h);
 
-    const uint32_t newSize = m_CurrentSize.X() * m_CurrentSize.Y();
-    const uint32_t currentSize = m_IntegrateLevel.size();
-    const uint32_t slim  = std::min((uint32_t)NeuronSynapseLimit, static_cast<uint32_t>(MAX_SYNAPSE_CNT));
-
-    if (currentSize != newSize || slim != m_Synapse.Size)
+    if ((w == oldW) && (h == oldH) && (slim == oldS) && (m_IntegrateLevel.size() == newN))
     {
-        thrust::host_vector<float>    newSynapseLink  (slim * newSize, 0.0f);
-        thrust::host_vector<float>    newSynapseWeight(slim * newSize, 0.0f);
-        thrust::host_vector<float>    newSynapseStability(slim * newSize, 0.0f);
-        thrust::host_vector<float>    newIntegrateLevel(newSize, 0.0f);
-        thrust::host_vector<float>    newIntegrateThreshold(newSize, 0.0f);
-        thrust::host_vector<uint32_t> newIntegrateInterval(newSize, 0U);
-        thrust::host_vector<uint64_t> newOutput(newSize, 0U);
-
-        thrust::for_each(m_Synapse.Link.begin()      , m_Synapse.Link.end()      , copy_range_functor<float>(newSynapseLink       , slim));
-        thrust::for_each(m_Synapse.Weight.begin()    , m_Synapse.Weight.end()    , copy_range_functor<float>(newSynapseWeight     , slim));
-        thrust::for_each(m_Synapse.Stability.begin() , m_Synapse.Stability.end() , copy_range_functor<float>(newSynapseStability  , slim));
-        thrust::for_each(m_Output.begin()            , m_Output.end()            , copy_range_functor<uint64_t>(newOutput         , slim));
-        thrust::for_each(m_IntegrateLevel.begin()    , m_IntegrateLevel.end()    , copy_range_functor<float>(newIntegrateLevel    , 1U));
-        thrust::for_each(m_IntegrateThreshold.begin(), m_IntegrateThreshold.end(), copy_range_functor<float>(newIntegrateThreshold, 1U));
-        thrust::for_each(m_IntegrateInterval.begin() , m_IntegrateInterval.end() , copy_range_functor<uint32_t>(newIntegrateInterval, 1U));
-
-        thrust::fill(newIntegrateThreshold.begin(), newIntegrateThreshold.end(), 10.0f);
-
-        m_Synapse.Link = newSynapseLink;
-        m_Synapse.Weight = newSynapseWeight;
-        m_Synapse.Stability = newSynapseStability;
-        m_Synapse.Eligibility.assign(slim * newSize, 0.0f);
-        m_IntegrateLevel = newIntegrateLevel;
-        m_IntegrateThreshold = newIntegrateThreshold;
-        m_IntegrateInterval = newIntegrateInterval;
-        m_Output = newOutput;
+        return;
     }
 
+    thrust::host_vector<float>    link     (static_cast<size_t>(newN) * slim, 0.0F);
+    thrust::host_vector<float>    weight   (static_cast<size_t>(newN) * slim, 0.0F);
+    thrust::host_vector<float>    stability(static_cast<size_t>(newN) * slim, 0.0F);
+    thrust::host_vector<float>    threshold(newN, 10.0F);
+    thrust::host_vector<float>    level    (newN, 0.0F);
+    thrust::host_vector<uint64_t> output   (newN, 0U);
+
+    const bool    haveSynapses = (oldN > 0U) && (m_Synapse.Link.size() == static_cast<size_t>(oldN) * oldS) &&
+                                 (m_Synapse.Weight.size() == m_Synapse.Link.size());
+    const int32_t offsetX      = static_cast<int32_t>(w) - static_cast<int32_t>(oldW);
+    const int32_t offsetY      = static_cast<int32_t>(h) - static_cast<int32_t>(oldH);
+    uint32_t      kept         = 0U;
+    uint32_t      dropped      = 0U;
+
+    // Old neuron index to new index, -1 when it is cut away
+    auto moved = [&](const uint32_t neuron) -> int32_t
+    {
+        const int32_t x = static_cast<int32_t>(neuron % oldW) + offsetX;
+        const int32_t y = static_cast<int32_t>(neuron / oldW) + offsetY;
+
+        if ((x < 0) || (y < 0) || (x >= static_cast<int32_t>(w)) || (y >= static_cast<int32_t>(h)))
+        {
+            return -1;
+        }
+        return y * static_cast<int32_t>(w) + x;
+    };
+
+    for (uint32_t from = 0U; from < oldN; from++)
+    {
+        const int32_t to = moved(from);
+
+        if (to < 0)
+        {
+            continue;
+        }
+
+        if (from < m_IntegrateThreshold.size()) { threshold[to] = m_IntegrateThreshold[from]; }
+        if (from < m_IntegrateLevel.size())     { level[to]     = m_IntegrateLevel[from]; }
+        if (from < m_Output.size())             { output[to]    = m_Output[from]; }
+
+        if (haveSynapses == false)
+        {
+            continue;
+        }
+
+        uint32_t count = 0U;
+
+        for (uint32_t i = 0U; i < oldS; i++)
+        {
+            const size_t oldIdx = static_cast<size_t>(from) * oldS + i;
+            float        value  = m_Synapse.Link[oldIdx];
+
+            if (value == 0.0F)
+            {
+                break;
+            }
+
+            if (value > 0.0F)
+            {
+                const int32_t source = moved(static_cast<uint32_t>(LinkSource(value)));
+
+                if ((static_cast<uint32_t>(LinkSource(value)) >= oldN) || (source < 0) || (count >= slim))
+                {
+                    dropped++;
+                    continue;
+                }
+                value = EncodeLink(source, static_cast<uint8_t>(LinkDelay(value)));
+            }
+            else if (count >= slim)
+            {
+                dropped++;
+                continue;
+            }
+
+            const size_t newIdx = static_cast<size_t>(to) * slim + count++;
+            link[newIdx]      = value;
+            weight[newIdx]    = m_Synapse.Weight[oldIdx];
+            stability[newIdx] = (oldIdx < m_Synapse.Stability.size()) ? m_Synapse.Stability[oldIdx] : 0.0F;
+            kept++;
+        }
+    }
+
+    if (haveSynapses && (oldN != newN))
+    {
+        LOGGER( LOG_INFO << Identity().ObjectName() << ": brain resized " << oldW << "x" << oldH << " -> " << w << "x" << h
+                         << ", " << kept << " synapses kept, " << dropped << " dropped" );
+    }
+
+    m_Synapse.Link       = link;
+    m_Synapse.Weight     = weight;
+    m_Synapse.Stability  = stability;
+    m_Synapse.Eligibility.assign(link.size(), 0.0F);
+    m_IntegrateThreshold = threshold;
+    m_IntegrateLevel     = level;
+    m_Output             = output;
+
     NeuronSynapseLimit = m_Synapse.Size = slim;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Brain size set for all creatures. A brain file waiting to be read is
+  *        loaded in its own size first, resized on a later step
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::EnsureSize(const codeframe::Point2D<unsigned int>& size)
+{
+    if ((m_pendingBrainFile.empty() == false) || (size.X() == 0U) || (size.Y() == 0U) ||
+        ((m_CurrentSize.X() == size.X()) && (m_CurrentSize.Y() == size.Y())))
+    {
+        return;
+    }
+
+    PullFromCore();
+    CellPoolSize.GetValue() = size;
+    Initialize(size.X(), size.Y());
+    m_hostCopyCurrent = true;
 }
 
 /*****************************************************************************/
@@ -148,7 +230,9 @@ void SpikingNeuralNetwork::OnCellPoolSize(codeframe::PropertyNode* prop)
     auto propSize = dynamic_cast< codeframe::Property< codeframe::Point2D<unsigned int> >* >(prop);
     if (propSize)
     {
+        PullFromCore();
         Initialize(propSize->GetConstValue().X(), propSize->GetConstValue().Y());
+        m_hostCopyCurrent = true;
     }
 }
 
@@ -157,99 +241,393 @@ void SpikingNeuralNetwork::OnCellPoolSize(codeframe::PropertyNode* prop)
   * @brief
  **
 ******************************************************************************/
-void SpikingNeuralNetwork::Calculate(const thrust::host_vector<float>& dataInput,
-                                     thrust::host_vector<float>& dataOutput)
+float SpikingNeuralNetwork::EncodeLink(const int32_t source, const uint8_t delay)
 {
-    const uint32_t poolSize = m_CurrentSize.X() * m_CurrentSize.Y();
+    if (source == SNN_SOURCE_EMPTY)
+    {
+        return 0.0F;
+    }
+    if (source >= 0)
+    {
+        return static_cast<float>(source) + (static_cast<float>(delay) + 0.5F) / static_cast<float>(SPIKE_HISTORY_BITS);
+    }
+    return -(static_cast<float>(-(source + 1)) + 0.5F);
+}
 
-    if (poolSize == 0U)
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::PullFromCore()
+{
+    if ((m_slot.IsValid() == false) || m_hostCopyCurrent)
     {
         return;
     }
 
-    EnsureSynapseState();
+    NeuralPopulation&              population = NeuralPopulation::Instance();
+    const NeuralPopulation::Shape& shape      = population.GetShape(m_slot);
+    const size_t                   neurons    = static_cast<size_t>(shape.width) * shape.height;
+    const size_t                   synapses   = neurons * shape.synapses;
 
-    thrust::counting_iterator<uint32_t> first(0U);
-    thrust::counting_iterator<uint32_t> last = first + poolSize;
+    std::vector<int32_t> source(synapses);
+    std::vector<uint8_t> delay(synapses);
 
-    // Synthesize all synapse inputs into one value for each neuron
-    thrust::for_each(
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  first,
-                                                                  m_IntegrateLevel.begin()
-                                                                 )),
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  last,
-                                                                  m_IntegrateLevel.end()
-                                                                 )),
-                     neuron_calculate_functor(m_Output, m_Synapse, dataInput)
-                    );
+    m_Synapse.Weight.resize(synapses);
+    m_Synapse.Stability.resize(synapses);
+    m_Synapse.Eligibility.resize(synapses);
+    m_IntegrateThreshold.resize(neurons);
+    m_IntegrateLevel.resize(neurons);
+    m_Output.resize(neurons);
 
-    // Calculate and propagate it through output
-    thrust::for_each(
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  m_IntegrateLevel.begin(),
-                                                                  m_IntegrateThreshold.begin(),
-                                                                  m_IntegrateInterval.begin(),
-                                                                  m_Output.begin()
-                                                                 )),
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  m_IntegrateLevel.end(),
-                                                                  m_IntegrateThreshold.end(),
-                                                                  m_IntegrateInterval.end(),
-                                                                  m_Output.end()
-                                                                 )),
-                     neuron_output_calculate_functor((float)RefractorySteps, (float)Leak)
-                    );
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_SOURCE     , source.data()                              , synapses * sizeof(int32_t));
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_DELAY      , delay.data()                               , synapses * sizeof(uint8_t));
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_WEIGHT     , thrust::raw_pointer_cast(m_Synapse.Weight.data())     , synapses * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_STABILITY  , thrust::raw_pointer_cast(m_Synapse.Stability.data())  , synapses * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_ELIGIBILITY, thrust::raw_pointer_cast(m_Synapse.Eligibility.data()), synapses * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_THRESHOLD      , thrust::raw_pointer_cast(m_IntegrateThreshold.data())  , neurons * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_LEVEL          , thrust::raw_pointer_cast(m_IntegrateLevel.data())      , neurons * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_SPIKE_HISTORY  , thrust::raw_pointer_cast(m_Output.data())              , neurons * sizeof(uint64_t));
 
-    // Outputs vector connection
-    thrust::transform(
-                        dataOutput.begin(),
-                        dataOutput.end(),
-                        dataOutput.begin(),
-                        neuron_output_take_functor<float>(m_Output)
-                     );
+    m_Synapse.Link.resize(synapses);
+    m_Synapse.Source.assign(source.begin(), source.end());
+    m_Synapse.Delay.assign(delay.begin(), delay.end());
 
-    // Learning, spikes of this step are known now
-    thrust::for_each(
-                     thrust::host,
-                     first,
-                     last,
-                     neuron_plasticity_functor(m_Output, m_Synapse, dataInput, (float)StdpRate, (float)RewardRate, m_reward)
-                    );
-
-    if (m_populateDelay > 2)
+    for (size_t idx = 0U; idx < synapses; idx++)
     {
-        m_populateDelay = 0U;
-        Populate(dataInput, dataOutput);
+        m_Synapse.Link[idx] = EncodeLink(source[idx], delay[idx]);
     }
-    else
+
+    m_Synapse.Size    = shape.synapses;
+    m_hostCopyCurrent = true;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Host copy into a new slot. Links the shape cannot hold any more
+  *        (fewer inputs or neurons) are dropped, rows stay packed
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::PushToCore()
+{
+    NeuralPopulation&              population = NeuralPopulation::Instance();
+    const NeuralPopulation::Shape& shape      = population.GetShape(m_slot);
+    const uint32_t                 neurons    = shape.width * shape.height;
+    const uint32_t                 perNeuron  = shape.synapses;
+    const size_t                   synapses   = static_cast<size_t>(neurons) * perNeuron;
+
+    if ((m_Synapse.Link.size() == synapses) && (m_Synapse.Weight.size() == synapses))
     {
-        m_populateDelay++;
+        std::vector<int32_t> source(synapses, SNN_SOURCE_EMPTY);
+        std::vector<uint8_t> delay(synapses, 0U);
+        std::vector<float>   weight(synapses, 0.0F);
+        std::vector<float>   stability(synapses, 0.0F);
+        uint32_t             dropped = 0U;
+
+        for (uint32_t n = 0U; n < neurons; n++)
+        {
+            uint32_t kept = 0U;
+
+            for (uint32_t i = 0U; i < perNeuron; i++)
+            {
+                const size_t from = static_cast<size_t>(n) * perNeuron + i;
+                const float  link = m_Synapse.Link[from];
+
+                if (link == 0.0F)
+                {
+                    break;
+                }
+
+                const int32_t src   = LinkSource(link);
+                const bool    valid = std::isfinite(link) &&
+                                      (((src >= 0) && (static_cast<uint32_t>(src) < neurons)) ||
+                                       ((src < 0) && (static_cast<uint32_t>(-(src + 1)) < shape.inputs)));
+                if (valid == false)
+                {
+                    dropped++;
+                    continue;
+                }
+
+                const size_t to   = static_cast<size_t>(n) * perNeuron + kept++;
+                const float  w    = m_Synapse.Weight[from];
+                const float  s    = (from < m_Synapse.Stability.size()) ? m_Synapse.Stability[from] : 0.0F;
+
+                source[to]    = src;
+                delay[to]     = (src >= 0) ? static_cast<uint8_t>(LinkDelay(link)) : 0U;
+                weight[to]    = std::isfinite(w) ? std::clamp(w, 0.0F, WEIGHT_MAX) : 0.0F;
+                stability[to] = std::isfinite(s) ? std::clamp(s, 0.0F, 1.0F) : 0.0F;
+            }
+        }
+
+        (void)population.WriteState(m_slot, SNN_FIELD_SYN_SOURCE   , source.data()   , synapses * sizeof(int32_t));
+        (void)population.WriteState(m_slot, SNN_FIELD_SYN_DELAY    , delay.data()    , synapses * sizeof(uint8_t));
+        (void)population.WriteState(m_slot, SNN_FIELD_SYN_WEIGHT   , weight.data()   , synapses * sizeof(float));
+        (void)population.WriteState(m_slot, SNN_FIELD_SYN_STABILITY, stability.data(), synapses * sizeof(float));
+
+        if (dropped > 0U)
+        {
+            LOGGER( LOG_INFO << Identity().ObjectName() << ": " << dropped << " synapses dropped, their source is outside the new shape" );
+        }
+    }
+
+    if (m_IntegrateThreshold.size() == neurons)
+    {
+        std::vector<float> threshold(neurons);
+        for (uint32_t n = 0U; n < neurons; n++)
+        {
+            threshold[n] = std::isfinite(m_IntegrateThreshold[n]) ? m_IntegrateThreshold[n] : 10.0F;
+        }
+        (void)population.WriteState(m_slot, SNN_FIELD_THRESHOLD, threshold.data(), neurons * sizeof(float));
+    }
+
+    if (m_IntegrateLevel.size() == neurons)
+    {
+        std::vector<float> level(neurons);
+        for (uint32_t n = 0U; n < neurons; n++)
+        {
+            level[n] = std::isfinite(m_IntegrateLevel[n]) ? m_IntegrateLevel[n] : 0.0F;
+        }
+        (void)population.WriteState(m_slot, SNN_FIELD_LEVEL, level.data(), neurons * sizeof(float));
+    }
+
+    if (m_Output.size() == neurons)
+    {
+        (void)population.WriteState(m_slot, SNN_FIELD_SPIKE_HISTORY, thrust::raw_pointer_cast(m_Output.data()), neurons * sizeof(uint64_t));
     }
 }
 
 /*****************************************************************************/
 /**
-  * @brief Learning state follows the synapse table, older configurations
-  *        have no stability stored
+  * @brief Network moves to a slot of another shape (or gets its first one)
  **
 ******************************************************************************/
-void SpikingNeuralNetwork::EnsureSynapseState()
+void SpikingNeuralNetwork::Rebind(const NeuralPopulation::Shape& shape, const std::vector<SnnPortDesc>& ports)
 {
-    const uint32_t synapseCnt = m_Synapse.Link.size();
+    NeuralPopulation& population = NeuralPopulation::Instance();
 
-    if (m_Synapse.Weight.size() != synapseCnt)
+    PullFromCore();
+    population.Release(m_slot);
+
+    m_slot = population.Acquire(shape, ports);
+
+    if (m_slot.IsValid())
     {
-        m_Synapse.Weight.resize(synapseCnt, 0.0f);
+        // A reused slot keeps the parameters of its last owner, forces SyncParams
+        m_params.structSize = 0U;
+
+        if ((m_pendingBrainFile.empty() == true) || (LoadPendingBrain() == false))
+        {
+            PushToCore();
+        }
     }
-    if (m_Synapse.Stability.size() != synapseCnt)
+}
+
+/*****************************************************************************/
+/**
+  * @brief Setter of the vector properties. Loading writes the property value,
+  *        codeframe gives it to the setter: it becomes the host copy and
+  *        replaces the core state on the next step
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::OnHostCopyLoaded(thrust::host_vector<float>& target, const thrust::host_vector<float>& value)
+{
+    // Empty: the brain is in a brain file
+    if (value.empty())
     {
-        m_Synapse.Stability.resize(synapseCnt, 0.0f);
+        return;
     }
-    if (m_Synapse.Eligibility.size() != synapseCnt)
+
+    PullFromCore();
+    target            = value;
+    m_hostCopyCurrent = true;
+    NeuralPopulation::Instance().Release(m_slot);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Setter of BrainFile. The file is read when the network gets its slot,
+  *        so it does not depend on the order the properties are loaded in
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::OnBrainFileLoaded(const std::string& fileName)
+{
+    if (m_savingBrainFile || fileName.empty())
     {
-        m_Synapse.Eligibility.resize(synapseCnt, 0.0f);
+        return;
+    }
+
+    m_pendingBrainFile = fileName;
+    NeuralPopulation::Instance().Release(m_slot);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Brain file into the new slot. Same shape: exact state. Other shape
+  *        (wiring changed): through the host copy, links outside are dropped
+ **
+******************************************************************************/
+bool SpikingNeuralNetwork::LoadPendingBrain()
+{
+    NeuralPopulation& population = NeuralPopulation::Instance();
+    const std::string path       = population.GetBrainDirectory() + "/" + m_pendingBrainFile;
+
+    m_pendingBrainFile.clear();
+
+    switch (population.ApplyBrainFile(m_slot, path))
+    {
+        case NeuralPopulation::ApplyResult::APPLIED:
+        {
+            m_hostCopyCurrent = false;
+            return true;
+        }
+        case NeuralPopulation::ApplyResult::SHAPE_MISMATCH:
+        {
+            NeuralPopulation::HostBrain brain;
+            if (population.LoadBrainToHost(path, brain) && (brain.neurons == population.GetShape(m_slot).width * population.GetShape(m_slot).height))
+            {
+                LOGGER( LOG_INFO << Identity().ObjectName() << ": brain file " << path << " has another shape, converted" );
+                HostCopyFrom(brain);
+                PushToCore();
+                return true;
+            }
+            break;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    LOGGER( LOG_WARNING << Identity().ObjectName() << ": brain file " << path << " not used, brain from the configuration" );
+    return false;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Host copy from file arrays, links coded as in the configuration
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::HostCopyFrom(const NeuralPopulation::HostBrain& brain)
+{
+    const uint32_t perNeuron = m_Synapse.Size;
+    const size_t   synapses  = static_cast<size_t>(brain.neurons) * perNeuron;
+
+    m_Synapse.Link.assign(synapses, 0.0F);
+    m_Synapse.Weight.assign(synapses, 0.0F);
+    m_Synapse.Stability.assign(synapses, 0.0F);
+    m_Synapse.Eligibility.assign(synapses, 0.0F);
+
+    // Synapses per neuron may differ too, extra ones are cut
+    const uint32_t copy = std::min(perNeuron, brain.synapses);
+
+    for (uint32_t n = 0U; n < brain.neurons; n++)
+    {
+        for (uint32_t i = 0U; i < copy; i++)
+        {
+            const size_t from = static_cast<size_t>(n) * brain.synapses + i;
+            const size_t to   = static_cast<size_t>(n) * perNeuron + i;
+
+            m_Synapse.Link[to]      = EncodeLink(brain.source[from], brain.delay[from]);
+            m_Synapse.Weight[to]    = brain.weight[from];
+            m_Synapse.Stability[to] = brain.stability[from];
+        }
+    }
+
+    m_IntegrateThreshold.assign(brain.threshold.begin(), brain.threshold.end());
+    m_IntegrateLevel.assign(brain.level.begin(), brain.level.end());
+    m_Output.assign(brain.history.begin(), brain.history.end());
+}
+
+/*****************************************************************************/
+/**
+  * @brief Name is kept for the life of the creature, a child gets its own
+ **
+******************************************************************************/
+bool SpikingNeuralNetwork::SaveBrainFile(std::string& fileName)
+{
+    NeuralPopulation& population = NeuralPopulation::Instance();
+
+    if (m_slot.IsValid() == false)
+    {
+        fileName.clear();
+        return false;
+    }
+
+    fileName = BrainFile.GetConstValue();
+
+    if (fileName.empty())
+    {
+        static std::mt19937_64 generator(std::random_device{}());
+        char name[40];
+        std::snprintf(name, sizeof(name), "brain_%016llx.snnb", static_cast<unsigned long long>(generator()));
+        fileName = name;
+    }
+
+    const NeuralPopulation::Provenance provenance =
+    {
+        { "kind"    , "sandbox checkpoint" },
+        { "producer", "OpenFlatland" }
+    };
+
+    if (population.SaveBrainFile(m_slot, population.GetBrainDirectory() + "/" + fileName, true, provenance) == false)
+    {
+        // The configuration keeps the brain
+        PullFromCore();
+        fileName.clear();
+        return false;
+    }
+
+    m_savingBrainFile = true;
+    BrainFile         = fileName;
+    m_savingBrainFile = false;
+
+    // The vectors are not written to the configuration any more, the viewer refills them
+    PullFromCore();
+    m_Synapse.Link.clear();
+    m_Synapse.Weight.clear();
+    m_Synapse.Stability.clear();
+    m_IntegrateThreshold.clear();
+    m_IntegrateLevel.clear();
+    m_hostCopyCurrent = false;
+    return true;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+bool SpikingNeuralNetwork::ExportBrain(const std::string& path, const NeuralPopulation::Provenance& provenance)
+{
+    if (m_slot.IsValid() == false)
+    {
+        return false;
+    }
+    return NeuralPopulation::Instance().SaveBrainFile(m_slot, path, false, provenance);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Genome properties into the slot parameters when they changed
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::SyncParams()
+{
+    SnnModelParams params = SnnDefaultModelParams();
+    params.stdpRate           = (float)StdpRate;
+    params.rewardRate         = (float)RewardRate;
+    params.refractorySteps    = static_cast<uint32_t>(std::lround(std::max((float)RefractorySteps, 0.0F)));
+    params.leak               = (float)Leak;
+    params.targetRate         = (float)TargetRate;
+    params.thresholdAdaptRate = (float)ThresholdAdaptRate;
+    params.inhibitoryGain     = (float)InhibitoryGain;
+
+    if (std::memcmp(&params, &m_params, sizeof(SnnModelParams)) != 0)
+    {
+        // Refused values are logged once, the slot keeps its last valid set
+        (void)NeuralPopulation::Instance().SetParams(m_slot, params);
+        m_params = params;
     }
 }
 
@@ -258,24 +636,102 @@ void SpikingNeuralNetwork::EnsureSynapseState()
   * @brief
  **
 ******************************************************************************/
-void SpikingNeuralNetwork::Populate(const thrust::host_vector<float>& dataInput,
-                                    thrust::host_vector<float>& dataOutput)
+void SpikingNeuralNetwork::Prepare(const thrust::host_vector<float>& dataInput, const uint32_t outputCount,
+                                   const std::vector<SnnPortDesc>& ports)
 {
-    const uint32_t poolSize = m_CurrentSize.X() * m_CurrentSize.Y();
+    if ((m_CurrentSize.X() * m_CurrentSize.Y()) == 0U)
+    {
+        return;
+    }
 
-    thrust::counting_iterator<uint32_t> first(0U);
-    thrust::counting_iterator<uint32_t> last = first + poolSize;
+    NeuralPopulation& population = NeuralPopulation::Instance();
 
-    // Synthesize all synapse inputs into one value for each neuron
-    thrust::for_each(
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  first,
-                                                                  m_IntegrateLevel.begin()
-                                                                 )),
-                     thrust::make_zip_iterator(thrust::make_tuple(
-                                                                  last,
-                                                                  m_IntegrateLevel.end()
-                                                                 )),
-                     neuron_populate_functor(m_Output, m_Synapse, dataInput, m_CurrentSize, m_generator)
-                    );
+    NeuralPopulation::Shape shape;
+    shape.width    = m_CurrentSize.X();
+    shape.height   = m_CurrentSize.Y();
+    shape.synapses = m_Synapse.Size;
+    shape.inputs   = dataInput.size();
+    shape.outputs  = outputCount;
+
+    if ((m_slot.IsValid() == false) || ((population.GetShape(m_slot) == shape) == false))
+    {
+        Rebind(shape, ports);
+    }
+
+    if (m_slot.IsValid() == false)
+    {
+        return;
+    }
+
+    SyncParams();
+
+    std::copy(dataInput.begin(), dataInput.end(), population.Inputs(m_slot));
+    population.Reward(m_slot) = m_reward;
+    population.MarkStepped(m_slot);
+
+    m_hostCopyCurrent = false;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::Finish(thrust::host_vector<float>& dataOutput)
+{
+    if (m_slot.IsValid() == false)
+    {
+        thrust::fill(dataOutput.begin(), dataOutput.end(), 0.0F);
+        return;
+    }
+
+    NeuralPopulation& population = NeuralPopulation::Instance();
+    const float*      outputs    = population.Outputs(m_slot);
+
+    dataOutput.assign(outputs, outputs + population.GetShape(m_slot).outputs);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Child brain: copy of the parent synapses, thresholds and parameters
+  *        with mutations, done by the core in the parent population
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance)
+{
+    // Same pool shape as the parent
+    NeuronSynapseLimit       = (unsigned int)parent.NeuronSynapseLimit;
+    CellPoolSize.GetValue()  = parent.CellPoolSize.GetConstValue();
+
+    if ((m_CurrentSize.X() != parent.m_CurrentSize.X()) || (m_CurrentSize.Y() != parent.m_CurrentSize.Y()))
+    {
+        Initialize(parent.m_CurrentSize.X(), parent.m_CurrentSize.Y());
+    }
+    m_Synapse.Size = parent.m_Synapse.Size;
+
+    NeuralPopulation& population = NeuralPopulation::Instance();
+
+    if (parent.m_slot.IsValid())
+    {
+        population.Release(m_slot);
+        m_slot = population.AcquireNear(parent.m_slot);
+
+        if (m_slot.IsValid() && population.Inherit(m_slot, parent.m_slot, weightNoise, clearChance))
+        {
+            m_params          = parent.m_params;
+            m_hostCopyCurrent = false;
+            return;
+        }
+        population.Release(m_slot);
+    }
+
+    // Parent never ran: its host copy as it is, the core takes it on the first step
+    m_Synapse.Link       = parent.m_Synapse.Link;
+    m_Synapse.Weight     = parent.m_Synapse.Weight;
+    m_Synapse.Stability  = parent.m_Synapse.Stability;
+    m_Synapse.Eligibility.assign(m_Synapse.Link.size(), 0.0f);
+    m_IntegrateThreshold = parent.m_IntegrateThreshold;
+    m_IntegrateLevel.assign(parent.m_IntegrateLevel.size(), 0.0f);
+    m_Output.assign(parent.m_Output.size(), 0U);
+    m_hostCopyCurrent    = true;
 }

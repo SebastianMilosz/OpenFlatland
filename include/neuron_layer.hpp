@@ -29,27 +29,14 @@ class NeuronLayer : public codeframe::Object
         // Property path the layer data is linked to, also valid for layers loaded from a configuration
         virtual std::string GetLink() const = 0;
 
+        // Fixed physical range of the raw values, the same raw value always gives the same input
+        void SetRange(const float rawMin, const float rawMax);
+
     protected:
-        struct normalize_functor
-        {
-            public:
-                normalize_functor(float& max, float& min) :
-                    m_Max(max),
-                    m_Min(min)
-                {
-                }
+        static float Encode(const float value, const float rawMin, const float rawMax);
 
-                __device__ __host__ void operator()(float& refData)
-                {
-                    // Equal values (e.g. nothing in view) have no range, avoid 0/0
-                    const float range = m_Max - m_Min;
-                    refData = (range > 0.0F) ? ((refData - m_Min) / range) : 0.0F;
-                }
-
-            private:
-                float& m_Max;
-                float& m_Min;
-        };
+        float m_rawMin;
+        float m_rawMax;
 };
 
 #endif // NEURON_LAYER_HPP_INCLUDED

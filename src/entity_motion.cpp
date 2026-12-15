@@ -19,6 +19,7 @@ EntityMotion::EntityMotion(codeframe::ObjectNode* parent) :
     MoveCost        ( this, "MoveCost"        , 0.25F , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step at full speed") ),
     MaxForward      ( this, "MaxForward"      , 2.0F  , cPropertyInfo().Kind(KIND_REAL).Description("Forward speed at full motor rate [m/s]") ),
     MaxRotation     ( this, "MaxRotation"     , 180.0F, cPropertyInfo().Kind(KIND_REAL).Description("Rotation speed at full motor rate [deg/s]") ),
+    MotorRateFull   ( this, "MotorRateFull"   , 0.12F , cPropertyInfo().Kind(KIND_REAL).Description("Motor neuron firing rate that means full speed") ),
     MotionSense     ( this, "MotionSense"     , thrust::host_vector<float>(SENSE_CNT, 0.0F), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Measured movement -1..1: forward speed, rotation speed")),
     m_velocityRotationPrew(0.0F),
     m_velocityForwardPrew(0.0F)
@@ -47,9 +48,12 @@ void EntityMotion::synchronize(b2Body& body)
 
     const thrust::host_vector<float>& motor = MotionVector.GetConstValue();
 
-    // Normalized command, rotation -1..1, forward 0..1
-    float rotationCmd = std::clamp(motor[MOTOR_TURN_LEFT] - motor[MOTOR_TURN_RIGHT], -1.0F, 1.0F);
-    float forwardCmd  = std::clamp(motor[MOTOR_FORWARD], 0.0F, 1.0F);
+    // Normalized command, rotation -1..1, forward 0..1. Firing rates are sparse,
+    // MotorRateFull is the rate meaning full speed
+    const float rateFull = std::max((float)MotorRateFull, 0.001F);
+
+    float rotationCmd = std::clamp((motor[MOTOR_TURN_LEFT] - motor[MOTOR_TURN_RIGHT]) / rateFull, -1.0F, 1.0F);
+    float forwardCmd  = std::clamp(motor[MOTOR_FORWARD] / rateFull, 0.0F, 1.0F);
 
     float velocityRotation = rotationCmd * (float)MaxRotation;
     float velocityForward  = forwardCmd  * (float)MaxForward;

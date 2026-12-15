@@ -17,7 +17,11 @@ class EntityGhost : public EntityShell
         EntityGhost(const EntityGhost& other);
         EntityGhost& operator=(const EntityGhost& other);
 
-        void CalculateNeuralNetworks();
+        codeframe::Property<int> Generation; ///< 0 for creatures placed by hand, parent + 1 for children
+
+        // Step phases around NeuralPopulation::Step
+        void PrepareNeuralNetworks();
+        void FinishNeuralNetworks();
 
         ArtificialNeuronEngine& GetEngine() { return m_NeuronEngine; }
         EntityScent&            Scent() { return m_scent; }

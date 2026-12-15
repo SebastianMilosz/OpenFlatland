@@ -361,20 +361,25 @@ b2Body* World::GetBodyAtMouse(const float x, const float y)
 ******************************************************************************/
 void World::CalculateRays()
 {
-    for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
-    {
-        if ( BodyIterator->GetType() == b2_dynamicBody )
-        {
-            Entity* entity = static_cast<Entity*>( BodyIterator->GetUserData() );
+    // Body list is read on one thread, ray casts only read the world and run in parallel
+    std::vector<b2Body*> creatures;
 
-            if ( (Entity*)nullptr != entity )
-            {
-                entity->Vision().CastRays(m_World, entity->GetPhysicalPoint());
-            }
+    for ( b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    {
+        if ( (BodyIterator->GetType() == b2_dynamicBody) && (BodyIterator->GetUserData() != nullptr) )
+        {
+            creatures.push_back( BodyIterator );
         }
     }
 
-    CalculateScent();
+    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    for ( int c = 0; c < (int)creatures.size(); c++ )
+    {
+        Entity* entity = static_cast<Entity*>( creatures[c]->GetUserData() );
+        entity->Vision().CastRays(m_World, entity->GetPhysicalPoint());
+    }
+
+    CalculateScent( creatures );
 }
 
 /*****************************************************************************/
@@ -383,7 +388,7 @@ void World::CalculateRays()
   *        creatures sense it at two points in front of them
  **
 ******************************************************************************/
-void World::CalculateScent()
+void World::CalculateScent( const std::vector<b2Body*>& creatures )
 {
     struct ScentSource
     {
@@ -409,19 +414,12 @@ void World::CalculateScent()
     static const float DEGTORAD         = 0.0174532925199432957F;
     static const float SCENT_NEGLIGIBLE = 0.0001F; // about 3x Range away
 
-    for ( b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    // Sources are only read, every creature writes its own scent
+    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    for ( int c = 0; c < (int)creatures.size(); c++ )
     {
-        if ( BodyIterator->GetType() != b2_dynamicBody )
-        {
-            continue;
-        }
-
-        Entity* entity = static_cast<Entity*>( BodyIterator->GetUserData() );
-
-        if ( (Entity*)nullptr == entity )
-        {
-            continue;
-        }
+        const b2Body* BodyIterator = creatures[c];
+        Entity*       entity       = static_cast<Entity*>( BodyIterator->GetUserData() );
 
         EntityScent& scent = entity->Scent();
 

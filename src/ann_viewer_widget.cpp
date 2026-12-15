@@ -41,6 +41,13 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
     ImGui::PushItemWidth(MENU_LEFT_OFFSET - 30);
     ImGui::Text("Node = "); ImGui::SameLine();
     ImGui::InputInt("##Node=", &m_selectedNode, 1);
+
+    static const char* CONNECTION_VIEWS[] = { "Density gradient", "All lines", "Hovered neuron", "Strong only" };
+    ImGui::Combo("##Connections", &m_connectionView, CONNECTION_VIEWS, IM_ARRAYSIZE(CONNECTION_VIEWS));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Density: faint additive lines, pathways glow\nAll lines: colour = weight\nHovered: in (green) / out (orange) of one neuron\nStrong: weight >= 0.3 or consolidated");
+    }
     ImGui::PopItemWidth();
 
     m_displayTexture.clear();
@@ -50,7 +57,9 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
         ArtificialNeuronEngine& engine = m_objEntity->GetEngine();
         DrawableSpikingNeuralNetwork& neuronPool = dynamic_cast<DrawableSpikingNeuralNetwork&>(engine.GetPool());
 
+        neuronPool.PullFromCore(); // the shown brain lives in the SNN core
         neuronPool.Select(m_selectedNode);
+        neuronPool.SetConnectionView(m_connectionView);
 
         // Show the hovered node, fall back to the selected one
         int32_t infoNode = neuronPool.GetHovered();
@@ -80,6 +89,28 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
             ImGui::TextUnformatted("click to pin the selection.");
         }
 
+        ImGui::EndChild();
+
+        // Legend, same colours as in the picture
+        ImGui::BeginChild("Legend", ImVec2(MENU_LEFT_OFFSET, 0), false);
+        ImGui::TextUnformatted("Inputs:");
+        for (const auto& segment : neuronPool.GetInputSegments())
+        {
+            const sf::Color c = DrawableSpikingNeuralNetwork::SegmentColor(segment.name);
+            ImGui::TextColored(ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f), "  %s (%u)", segment.name.c_str(), segment.count);
+        }
+        ImGui::TextUnformatted("Outputs:");
+        for (const auto& segment : neuronPool.GetOutputSegments())
+        {
+            const sf::Color c = DrawableSpikingNeuralNetwork::SegmentColor(segment.name);
+            ImGui::TextColored(ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f), "  %s (%u)", segment.name.c_str(), segment.count);
+        }
+        ImGui::TextUnformatted("Neuron fill: firing rate");
+        ImGui::TextColored(ImVec4(0.31f, 0.55f, 1.0f, 1.0f), "  blue outline: inhibitory");
+        ImGui::TextUnformatted("Synapses:");
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.16f, 1.0f), "  excitatory");
+        ImGui::TextColored(ImVec4(0.24f, 0.47f, 1.0f, 1.0f), "  inhibitory");
+        ImGui::TextColored(ImVec4(0.31f, 1.0f, 0.47f, 1.0f), "  from senses");
         ImGui::EndChild();
 
         ImGui::Spacing();

@@ -3,10 +3,8 @@
 #include <utilities/MathUtilities.h>
 #include <utilities/LoggerUtilities.h>
 
+#include <cmath>
 #include <iostream>
-#include <random>
-#include <chrono>
-#include <limits>
 
 using namespace codeframe;
 
@@ -22,14 +20,10 @@ NeuronLayerRay::NeuronLayerRay( const std::string& name, ObjectNode* parent, con
            Kind(KIND_VECTOR_THRUST_HOST, KIND_RAY_DATA).
            ReferencePath(link).
            Description("Data")),
-    MaxDistance(this, "MaxDistance", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("MaxDistance"), [this]() -> const float& { return this->m_MaxDistance; }),
-    MinDistance(this, "MinDistance", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("MinDistance"), [this]() -> const float& { return this->m_MinDistance; }),
-    MaxFixture (this, "MaxFixture" , 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("MaxFixture") , [this]() -> const float& { return this->m_MaxFixture; }),
-    MinFixture (this, "MinFixture" , 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("MinFixture") , [this]() -> const float& { return this->m_MinFixture; }),
-    m_MaxDistance(std::numeric_limits<float>::min()),
-    m_MinDistance(std::numeric_limits<float>::max()),
-    m_MaxFixture(std::numeric_limits<float>::min()),
-    m_MinFixture(std::numeric_limits<float>::max())
+    MaxDistance(this, "MaxDistance", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Ray length, encoded as 1"), [this]() -> const float& { return this->m_rawMax; }),
+    MinDistance(this, "MinDistance", 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Distance encoded as 0")   , [this]() -> const float& { return this->m_rawMin; }),
+    MaxFixture (this, "MaxFixture" , 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Active energy source")    , []() -> const float& { return FIXTURE_MAX; }),
+    MinFixture (this, "MinFixture" , 0.0f, cPropertyInfo().Kind( KIND_REAL ).Description("Nothing or not food")     , []() -> const float& { return FIXTURE_MIN; })
 {
 
 }
@@ -44,70 +38,19 @@ uint32_t NeuronLayerRay::size() const
     return Data.GetConstValue().size();
 }
 
-
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Two values per ray: distance by the fixed ray length and the food
+  *        signal of the hit object
  **
 ******************************************************************************/
 void NeuronLayerRay::GiveData(thrust::host_vector<float>& vectData)
 {
-    float tmpMaxDistance = std::numeric_limits<float>::min();
-    float tmpMinDistance = std::numeric_limits<float>::max();
-    float tmpMaxFixture  = std::numeric_limits<float>::min();
-    float tmpMinFixture  = std::numeric_limits<float>::max();
-
-    thrust::host_vector<RayData>& internalVector = Data.GetValue();
-
-    thrust::host_vector<float> vectDistanceData;
-    thrust::host_vector<float> vectFixtureData;
-
-    vectDistanceData.reserve(internalVector.size());
-    vectFixtureData.reserve(internalVector.size());
-
-    thrust::for_each(
-                         internalVector.begin(),
-                         internalVector.end(),
-                         copy_functor<Layer::LAYER_DISTANCE>(vectDistanceData, tmpMaxDistance, tmpMinDistance)
-                    );
-    thrust::for_each(
-                         vectDistanceData.begin(),
-                         vectDistanceData.end(),
-                         normalize_functor(tmpMaxDistance, tmpMinDistance)
-                    );
-
-    thrust::for_each(
-                         internalVector.begin(),
-                         internalVector.end(),
-                         copy_functor<Layer::LAYER_FIXTURE>(vectFixtureData, tmpMaxFixture, tmpMinFixture)
-                    );
-    thrust::for_each(
-                         vectFixtureData.begin(),
-                         vectFixtureData.end(),
-                         normalize_functor(tmpMaxFixture, tmpMinFixture)
-                    );
-
-    thrust::counting_iterator<uint32_t> first(0U);
-    thrust::counting_iterator<uint32_t> last = first + internalVector.size();
-
-    thrust::for_each(
-                         thrust::make_zip_iterator(thrust::make_tuple(
-                                                                      first,
-                                                                      vectDistanceData.begin(),
-                                                                      vectFixtureData.begin()
-                                                                     )),
-                         thrust::make_zip_iterator(thrust::make_tuple(
-                                                                      last,
-                                                                      vectDistanceData.end(),
-                                                                      vectFixtureData.end()
-                                                                     )),
-                        marge_functor(vectData)
-                    );
-
-    m_MaxDistance = tmpMaxDistance;
-    m_MinDistance = tmpMinDistance;
-    m_MaxFixture  = tmpMaxFixture;
-    m_MinFixture  = tmpMinFixture;
+    for (const RayData& ray : Data.GetConstValue())
+    {
+        vectData.push_back(Encode(ray.Distance, m_rawMin, m_rawMax));
+        vectData.push_back(FoodSignal(ray.Fixture));
+    }
 }
 
 /*****************************************************************************/
@@ -117,6 +60,21 @@ void NeuronLayerRay::GiveData(thrust::host_vector<float>& vectData)
 ******************************************************************************/
 uint32_t NeuronLayerRay::TakeData(thrust::host_vector<float>& vectData, uint32_t vectPos)
 {
-
     return 0U;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Fixed meaning of the hit colour (RGBA integer): green over red and
+  *        blue. An active energy source gives 1, a resting one about 0.3,
+  *        walls, creatures and a miss give 0
+ **
+******************************************************************************/
+float NeuronLayerRay::FoodSignal(const uint32_t fixture)
+{
+    const float red   = (float)((fixture >> 24U) & 0xFFU);
+    const float green = (float)((fixture >> 16U) & 0xFFU);
+    const float blue  = (float)((fixture >>  8U) & 0xFFU);
+
+    return Encode(green - std::fmax(red, blue), FIXTURE_MIN, 255.0F);
 }

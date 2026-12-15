@@ -14,6 +14,9 @@ int main()
 {
     sf::RenderWindow window(sf::VideoMode(sf::Vector2u(800, 600)), "" );
 
+    // Drawing faster than the screen only burns CPU, simulation speed is set in the toolbox
+    window.setFramerateLimit(60U);
+
     Application      application("Application", window);
 
     ImGuiIO& io = ImGui::GetIO(); (void)io;

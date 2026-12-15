@@ -1,5 +1,6 @@
 #include "gui_widgets_layer.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <imgui.h>
@@ -158,8 +159,91 @@ void GUIWidgetsLayer::DrawToolbox()
         ToolButton("Add Node"  , MOUSE_MODE_ADD_ENTITY, "Click to add a creature.");
         ToolButton("Add Line"  , MOUSE_MODE_ADD_LINE  , "Click the start point, then click the end point to add a wall.");
         ToolButton("Add Energy", MOUSE_MODE_ADD_ENERGY, "Click to place an energy source.");
+
+        ImGui::Separator();
+
+        static const char* SPEED_NAMES[] = { "Pause", "1x", "2x", "4x", "8x", "Max" };
+        ImGui::PushItemWidth(90.0F);
+        ImGui::Combo("##Speed", &m_SimulationSpeedIndex, SPEED_NAMES, IM_ARRAYSIZE(SPEED_NAMES));
+        ImGui::PopItemWidth();
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Simulation speed, 1x = 60 steps per second\nMax = as many steps as the computer manages");
+        }
+
+        ImGui::Text("%.0f steps/s", m_StepsPerSecond);
+        ImGui::Text("%.1fx real time", m_RealTimeFactor);
+
+        ImGui::Separator();
+
+        if (ImGui::Button("Export best", ImVec2(90.0F, 0.0F)))
+        {
+            m_ExportRequest = EXPORT_BEST;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Brain of the fittest creature so far (alive or dead)\nto a .snnb file in the export folder");
+        }
+
+        if (ImGui::Button("Export sel.", ImVec2(90.0F, 0.0F)))
+        {
+            m_ExportRequest = EXPORT_SELECTED;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Brain of the selected creature\nto a .snnb file in the export folder");
+        }
+
+        if (m_ExportResult.empty() == false)
+        {
+            ImGui::TextUnformatted(m_ExportResult.c_str());
+        }
     }
     ImGui::End();
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+GUIWidgetsLayer::ExportRequest GUIWidgetsLayer::TakeExportRequest()
+{
+    const ExportRequest request = m_ExportRequest;
+    m_ExportRequest = EXPORT_NONE;
+    return request;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void GUIWidgetsLayer::SetExportResult( const std::string& text )
+{
+    m_ExportResult = text;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+int GUIWidgetsLayer::GetSimulationSpeed() const
+{
+    const int count = (int)(sizeof(SIMULATION_SPEEDS) / sizeof(SIMULATION_SPEEDS[0]));
+    return SIMULATION_SPEEDS[std::clamp(m_SimulationSpeedIndex, 0, count - 1)];
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void GUIWidgetsLayer::SetSimulationStats( const float stepsPerSecond, const float realTimeFactor )
+{
+    m_StepsPerSecond = stepsPerSecond;
+    m_RealTimeFactor = realTimeFactor;
 }
 
 /*****************************************************************************/

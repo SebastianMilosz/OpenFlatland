@@ -67,7 +67,10 @@ void EnergyPoint::UpdateShape()
 ******************************************************************************/
 void EnergyPoint::draw( sf::RenderTarget& target, sf::RenderStates states ) const
 {
-    target.draw(m_shape, states);
+    // Position from the property, so moving shows also while the simulation is paused
+    sf::CircleShape shape = m_shape;
+    shape.setPosition({(float)Position.GetConstValue().X(), (float)Position.GetConstValue().Y()});
+    target.draw(shape, states);
 }
 
 /*****************************************************************************/

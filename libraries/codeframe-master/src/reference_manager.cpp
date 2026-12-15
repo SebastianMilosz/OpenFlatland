@@ -95,48 +95,52 @@ void ReferenceManager::ResolveReferences( ObjectNode& root )
         {
             const sReferenceData refData = it->second;
 
-            if (smart_ptr_isValid(refData.Property))
+            // Every path either removes the entry or moves on, a reference that can
+            // not be connected yet (target still under construction) stays for later
+            bool remove = false;
+
+            if (smart_ptr_isValid(refData.Property) == false)
+            {
+                remove = true;
+            }
+            else
             {
                 cPath::sPathLink pathLink;
                 smart_ptr<ObjectNode> propertyParentNode = refData.Property->Parent();
 
-                if (smart_ptr_isValid(propertyParentNode))
+                if (smart_ptr_isValid(propertyParentNode) == false)
+                {
+                    remove = true;
+                }
+                else
                 {
                     auto propertyParent = smart_ptr<ObjectSelection>(new ObjectSelection(propertyParentNode));
                     cPath::PreparePathLink(refData.RefPath, pathLink, propertyParent);
 
-                    if (smart_ptr_isValid(refData.Property))
-                    {
-                        const std::string pathLinkString(pathLink.ToDirString());
-                        smart_ptr<PropertyNode> targetProp = root.PropertyList().GetPropertyFromPath( pathLinkString );
+                    const std::string pathLinkString(pathLink.ToDirString());
+                    smart_ptr<PropertyNode> targetProp = root.PropertyList().GetPropertyFromPath( pathLinkString );
 
-                        if (smart_ptr_isValid(targetProp))
+                    if (smart_ptr_isValid(targetProp))
+                    {
+                        if (pathLink.IsReverseDirection())
                         {
-                            if (pathLink.IsReverseDirection())
-                            {
-                                if ( targetProp->ConnectReference(refData.Property) )
-                                {
-                                    it = m_referencePathMap.erase(it);
-                                }
-                            }
-                            else
-                            {
-                                if ( refData.Property->ConnectReference(smart_ptr<PropertyNode>(targetProp)) )
-                                {
-                                    it = m_referencePathMap.erase(it);
-                                }
-                            }
+                            remove = targetProp->ConnectReference(refData.Property);
                         }
                         else
                         {
-                            it++;
+                            remove = refData.Property->ConnectReference(smart_ptr<PropertyNode>(targetProp));
                         }
                     }
                 }
-                else
-                {
-                    it = m_referencePathMap.erase(it);
-                }
+            }
+
+            if (remove == true)
+            {
+                it = m_referencePathMap.erase(it);
+            }
+            else
+            {
+                ++it;
             }
         }
     }

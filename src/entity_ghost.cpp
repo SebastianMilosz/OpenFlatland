@@ -11,6 +11,7 @@
 ******************************************************************************/
 EntityGhost::EntityGhost( const std::string& name, int x, int y ) :
     EntityShell( name, x, y ),
+    Generation( this, "Generation", 0, codeframe::cPropertyInfo().Kind( codeframe::KIND_NUMBER ).Description("Number of ancestors") ),
     m_NeuronEngine( "NeuronEngine", this ),
     m_scent( this ),
     m_prevEnergy( 0.0F ),
@@ -27,6 +28,7 @@ EntityGhost::EntityGhost( const std::string& name, int x, int y ) :
 ******************************************************************************/
 EntityGhost::EntityGhost(const EntityGhost& other) :
     EntityShell( other ),
+    Generation( this, "Generation", 0, codeframe::cPropertyInfo().Kind( codeframe::KIND_NUMBER ).Description("Number of ancestors") ),
     m_NeuronEngine( "NeuronEngine", this ),
     m_scent( this ),
     m_prevEnergy( 0.0F ),
@@ -53,7 +55,7 @@ EntityGhost& EntityGhost::operator=(const EntityGhost& rhs)
   * @brief
  **
 ******************************************************************************/
-void EntityGhost::CalculateNeuralNetworks()
+void EntityGhost::PrepareNeuralNetworks()
 {
     // Reward is the energy gained since the last step (eating), starting energy is not a reward.
     // A rising scent (getting closer to food) is a small reward too, it links the
@@ -81,5 +83,16 @@ void EntityGhost::CalculateNeuralNetworks()
     m_prevScent = scent;
 
     m_NeuronEngine.SetReward(reward);
-    m_NeuronEngine.Calculate();
+    m_NeuronEngine.SetVisionLength((float)(unsigned int)Vision().RaysSize);
+    m_NeuronEngine.Prepare();
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EntityGhost::FinishNeuralNetworks()
+{
+    m_NeuronEngine.Finish();
 }

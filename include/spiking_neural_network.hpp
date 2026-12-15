@@ -1,21 +1,24 @@
 #ifndef NEURON_CELL_POOL_HPP
 #define NEURON_CELL_POOL_HPP
 
-#include <random>
-#include <chrono>
 #include <sigslot.h>
 #include <serializable_object_node.hpp>
 #include <serializable_object.hpp>
-#include <thrust/random.h>
 
 #include <thrust/device_vector.h>
 
 #include "neuron_column_model_s1.hpp"
-#include "copy_range_functor.hpp"
+#include "neural_population.hpp"
 
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Creature brain, computed by the SNN core
+  *
+  * The network lives in a slot of a NeuralPopulation. The vectors of this
+  * class (synapses, thresholds, levels, spikes) are the host copy: filled
+  * from the core when the configuration is saved or the viewer shows the
+  * network, and given to the core when the network gets a new slot
+  * (configuration loaded, pool size changed).
  **
 ******************************************************************************/
 class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
@@ -36,38 +39,75 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< float >                            RewardRate;
         codeframe::Property< float >                            RefractorySteps;
         codeframe::Property< float >                            Leak;
+        codeframe::Property< float >                            TargetRate;
+        codeframe::Property< float >                            ThresholdAdaptRate;
+        codeframe::Property< float >                            InhibitoryGain;
+        codeframe::Property< std::string >                      BrainFile;   ///< .snnb in the brain folder, empty = brain in the vectors above
 
                  SpikingNeuralNetwork(const std::string& name, ObjectNode* parent);
         virtual ~SpikingNeuralNetwork();
 
-        void Calculate(const thrust::host_vector<float>& dataInput, thrust::host_vector<float>& dataOutput) override;
+        // Step phase 1: inputs and reward into the slot (a new slot when the shape changed)
+        virtual void Prepare(const thrust::host_vector<float>& dataInput, const uint32_t outputCount,
+                             const std::vector<SnnPortDesc>& ports);
+
+        // Step phase 3, after NeuralPopulation::Step: firing rates of the output neurons
+        virtual void Finish(thrust::host_vector<float>& dataOutput);
 
         // Reward of the current step, 0..1 (energy gained), modulates learning
         void SetReward(const float reward) { m_reward = reward; }
+
+        // Inheritance: synapses and adapted thresholds of the parent with mutations.
+        // Weight noise is scaled by (1 - stability), consolidated pathways stay as instincts
+        void CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance);
+
+        // Host copy up to date with the core, before saving or drawing
+        void PullFromCore();
+
+        // Grid size set for all creatures, the learned network keeps the bottom right corner
+        void EnsureSize(const codeframe::Point2D<unsigned int>& size);
+
+        // Checkpoint with runtime state into the brain folder, the vectors above are emptied.
+        // False when the network never ran, the vectors keep the brain then
+        bool SaveBrainFile(std::string& fileName);
+
+        // Clean brain (no runtime state) for use outside the sandbox
+        bool ExportBrain(const std::string& path, const NeuralPopulation::Provenance& provenance);
 
     protected:
         SynapseVector m_Synapse;
         thrust::host_vector<uint64_t> m_Output;
         thrust::host_vector<float>    m_IntegrateLevel;
         thrust::host_vector<float>    m_IntegrateThreshold;
-        thrust::host_vector<float>    m_IntegrateInterval;
         codeframe::Point2D<unsigned int> m_CurrentSize = codeframe::Point2D<unsigned int>(0U,0U);
 
     private:
-        void OnNeuronSynapseLimit(codeframe::PropertyNode* prop);
-        void OnNeuronOutputLimit(codeframe::PropertyNode* prop);
         void OnCellPoolSize(codeframe::PropertyNode* prop);
 
         void Initialize(unsigned int w, unsigned int h);
-        void Resize(uint32_t width, uint32_t height);
-        void Populate(const thrust::host_vector<float>& dataInput, thrust::host_vector<float>& dataOutput);
-        void EnsureSynapseState();
+        void Rebind(const NeuralPopulation::Shape& shape, const std::vector<SnnPortDesc>& ports);
+        void PushToCore();
+        void SyncParams();
+
+        // A host copy vector was loaded from the configuration, the core takes it on the next step
+        void OnHostCopyLoaded(thrust::host_vector<float>& target, const thrust::host_vector<float>& value);
+
+        // Brain file named in the configuration, loaded when the network gets its slot
+        void OnBrainFileLoaded(const std::string& fileName);
+        bool LoadPendingBrain();
+        void HostCopyFrom(const NeuralPopulation::HostBrain& brain);
+
+        // Delay is coded in the fractional part of a link, the middle of the step keeps it exact
+        static float EncodeLink(const int32_t source, const uint8_t delay);
 
         constexpr static uint8_t MAX_SYNAPSE_CNT = 100U;
 
-        std::mt19937                  m_generator;
-        uint32_t                      m_populateDelay;
-        float                         m_reward;
+        NeuralPopulation::Slot m_slot;
+        SnnModelParams         m_params;
+        float                  m_reward;
+        bool                   m_hostCopyCurrent;   ///< Host copy holds the newest state
+        std::string            m_pendingBrainFile;  ///< Loaded name, file not read yet
+        bool                   m_savingBrainFile;   ///< BrainFile set by SaveBrainFile, not a load
 };
 
 #endif // NEURON_CELL_POOL_HPP
