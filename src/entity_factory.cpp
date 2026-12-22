@@ -389,7 +389,9 @@ void EntityFactory::CalculateNeuralNetworks()
     }
 
     // Senses into the slots, one batched step of all brains, muscles from the slots
-    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    const bool parallel = m_parallel || ((int)entities.size() >= PHASES_PARALLEL_CREATURES);
+
+    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int n = 0; n < (int)entities.size(); n++ )
     {
         entities[n]->PrepareNeuralNetworks();
@@ -397,7 +399,7 @@ void EntityFactory::CalculateNeuralNetworks()
 
     NeuralPopulation::Instance().Step( m_parallel );
 
-    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int n = 0; n < (int)entities.size(); n++ )
     {
         entities[n]->FinishNeuralNetworks();

@@ -55,8 +55,11 @@ class EntityFactory : public codeframe::ObjectContainer
         std::string ExportBrain( Entity& entity, const std::string& directory );
         std::string ExportBest( const std::string& directory );
 
-        // Networks in parallel, only worth it at higher simulation speeds (idle threads busy wait)
+        // Fast speeds: brain phases run in parallel even for a few creatures (see PHASES_PARALLEL_CREATURES)
         void SetParallel(const bool parallel) { m_parallel = parallel; }
+
+        // Input and output phases of the brains run in parallel at every speed from this many creatures
+        static constexpr int PHASES_PARALLEL_CREATURES = 8;
 
         // Start energy, death, reproduction and the extinction guard, once per step
         void UpdateLife();
