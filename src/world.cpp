@@ -372,14 +372,16 @@ void World::CalculateRays()
         }
     }
 
-    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    const bool parallel = m_parallel || ((int)creatures.size() >= SENSES_PARALLEL_CREATURES);
+
+    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int c = 0; c < (int)creatures.size(); c++ )
     {
         Entity* entity = static_cast<Entity*>( creatures[c]->GetUserData() );
         entity->Vision().CastRays(m_World, entity->GetPhysicalPoint());
     }
 
-    CalculateScent( creatures );
+    CalculateScent( creatures, parallel );
 }
 
 /*****************************************************************************/
@@ -388,7 +390,7 @@ void World::CalculateRays()
   *        creatures sense it at two points in front of them
  **
 ******************************************************************************/
-void World::CalculateScent( const std::vector<b2Body*>& creatures )
+void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool parallel )
 {
     struct ScentSource
     {
@@ -415,7 +417,7 @@ void World::CalculateScent( const std::vector<b2Body*>& creatures )
     static const float SCENT_NEGLIGIBLE = 0.0001F; // about 3x Range away
 
     // Sources are only read, every creature writes its own scent
-    #pragma omp parallel for schedule(dynamic, 1) if(m_parallel)
+    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int c = 0; c < (int)creatures.size(); c++ )
     {
         const b2Body* BodyIterator = creatures[c];

@@ -35,7 +35,7 @@ class World : public codeframe::Object, public DrawableObject
 
         EntityShell* MouseDown(const float x, const float y); // picked creature or nullptr
 
-        // Creatures in parallel, only worth it at higher simulation speeds (idle threads busy wait)
+        // Fast speeds: senses run in parallel even for a few creatures (see SENSES_PARALLEL_CREATURES)
         void SetParallel(const bool parallel) { m_parallel = parallel; }
         void MouseUp(const float x, const float y);
         void MouseMove(const float x, const float y);
@@ -46,7 +46,11 @@ class World : public codeframe::Object, public DrawableObject
         b2Body* GetBodyAtMouse(const float x, const float y);
         void DestroyBody( PhysicsBody::sDescriptor& desc );
         void CalculateRays();
-        void CalculateScent( const std::vector<b2Body*>& creatures );
+        void CalculateScent( const std::vector<b2Body*>& creatures, const bool parallel );
+
+        // Rays and scent run in parallel at every speed from this many creatures,
+        // one step of them is milliseconds of work, far more than waking the threads
+        static constexpr int SENSES_PARALLEL_CREATURES = 8;
 
         b2Body*         m_GroundBody;
         b2MouseJoint*   m_MouseJoint;
