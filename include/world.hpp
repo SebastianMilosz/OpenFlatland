@@ -57,7 +57,6 @@ class World : public codeframe::Object, public DrawableObject
         b2MouseJointDef m_JointDef;
         b2Vec2          m_Gravity;
         b2World         m_World;
-        bool_t          m_entitySelMode;
         bool            m_parallel = false;
 };
 

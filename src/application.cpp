@@ -180,6 +180,12 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
                     m_EnvironmentEditor.MouseDown(worldPos, 8.0F * pixelToWorld);
                 }
             }
+            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_SEL_ENTITY)
+            {
+                // Click event, not the global button state: a press outside the drawing
+                // area (title bar, other program) has no release event for this window
+                (void)m_World.MouseDown(worldPos.x, worldPos.y);
+            }
             else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ENTITY)
             {
                 // One creature per click
@@ -205,6 +211,13 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
                 startPoint = worldPos;
             }
         }
+    }
+
+    // A drag ends when the window loses the focus, its release goes elsewhere
+    else if (event->is<sf::Event::FocusLost>())
+    {
+        m_World.MouseUp(worldPos.x, worldPos.y);
+        m_EnvironmentEditor.MouseUp();
     }
 
     else if (event->is<sf::Event::MouseMoved>())
@@ -345,11 +358,7 @@ void Application::ProcesseLogic()
     {
         if (sf::Mouse::isButtonPressed( sf::Mouse::Button::Left ))
         {
-            if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_SEL_ENTITY)
-            {
-                (void)m_World.MouseDown(worldPos.x, worldPos.y);
-            }
-            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
+            if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_LINE)
             {
                 if (lineCreateState == 0)
                 {

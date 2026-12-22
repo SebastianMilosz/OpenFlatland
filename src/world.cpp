@@ -89,8 +89,7 @@ World::World( const std::string& name, ObjectNode* parent ) :
     m_GroundBody( nullptr ),
     m_MouseJoint( nullptr ),
     m_Gravity( 0.f, 0.f ),
-    m_World( m_Gravity ),
-    m_entitySelMode( false )
+    m_World( m_Gravity )
 {
     b2BodyDef groundBodyDef;
     groundBodyDef.position.Set(0, 0); // bottom-left corner
@@ -260,37 +259,33 @@ EntityShell* World::MouseDown(const float x, const float y)
 {
     EntityShell* picked = nullptr;
 
-    if( m_entitySelMode == false )
+    // Called on press events only, a new press ends any drag still going
+    if ( m_MouseJoint )
     {
-        m_entitySelMode = true;
+        m_World.DestroyJoint( m_MouseJoint );
+        m_MouseJoint = nullptr;
+    }
 
-        b2Body* body = GetBodyAtMouse( x/PhysicsBody::sDescriptor::PIXELS_IN_METER, y/PhysicsBody::sDescriptor::PIXELS_IN_METER );
+    b2Body* body = GetBodyAtMouse( x/PhysicsBody::sDescriptor::PIXELS_IN_METER, y/PhysicsBody::sDescriptor::PIXELS_IN_METER );
 
-        if ( (b2Body*)nullptr != body )
+    if ( (b2Body*)nullptr != body )
+    {
+        EntityShell* entShell = static_cast<EntityShell*>( body->GetUserData() );
+
+        if ( (EntityShell*)nullptr != entShell )
         {
-            EntityShell* entShell = static_cast<EntityShell*>( body->GetUserData() );
+            b2Vec2 locationWorld = b2Vec2(x/PhysicsBody::sDescriptor::PIXELS_IN_METER, y/PhysicsBody::sDescriptor::PIXELS_IN_METER);
 
-            if ( (EntityShell*)nullptr != entShell )
-            {
-                if ( m_MouseJoint )
-                {
-                    m_World.DestroyJoint( m_MouseJoint );
-                    m_MouseJoint = nullptr;
-                }
+            m_JointDef.bodyB    = body;
+            m_JointDef.maxForce = 1000.0f * body->GetMass();
+            m_JointDef.target   = locationWorld;
+            m_MouseJoint        = (b2MouseJoint*)m_World.CreateJoint( &m_JointDef );
 
-                b2Vec2 locationWorld = b2Vec2(x/PhysicsBody::sDescriptor::PIXELS_IN_METER, y/PhysicsBody::sDescriptor::PIXELS_IN_METER);
+            entShell->Selection().Select();
 
-                m_JointDef.bodyB    = body;
-                m_JointDef.maxForce = 1000.0f * body->GetMass();
-                m_JointDef.target   = locationWorld;
-                m_MouseJoint        = (b2MouseJoint*)m_World.CreateJoint( &m_JointDef );
+            body->SetAwake( true );
 
-                entShell->Selection().Select();
-
-                body->SetAwake( true );
-
-                picked = entShell;
-            }
+            picked = entShell;
         }
     }
 
@@ -304,8 +299,6 @@ EntityShell* World::MouseDown(const float x, const float y)
 ******************************************************************************/
 void World::MouseUp(const float x, const float y)
 {
-    m_entitySelMode = false;
-
     if ( m_MouseJoint )
     {
         m_World.DestroyJoint( m_MouseJoint );
