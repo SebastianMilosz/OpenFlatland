@@ -17,7 +17,8 @@ EntityGhost::EntityGhost( const std::string& name, int x, int y ) :
     m_prevEnergy( 0.0F ),
     m_prevEnergyValid( false ),
     m_prevScent( 0.0F ),
-    m_prevDamage( 0.0F )
+    m_prevDamage( 0.0F ),
+    m_painScale( 1.0F )
 {
     //ctor
 }
@@ -35,7 +36,8 @@ EntityGhost::EntityGhost(const EntityGhost& other) :
     m_prevEnergy( 0.0F ),
     m_prevEnergyValid( false ),
     m_prevScent( 0.0F ),
-    m_prevDamage( 0.0F )
+    m_prevDamage( 0.0F ),
+    m_painScale( 1.0F )
 {
     //copy ctor
 }
@@ -77,7 +79,7 @@ void EntityGhost::PrepareNeuralNetworks()
         {
             const float eatReward   = (energy - m_prevEnergy) / REWARD_ENERGY_SCALE;
             const float scentReward = (scent - m_prevScent) * (float)m_scent.RewardGain;
-            const float pain        = std::clamp((damage - m_prevDamage) * (float)Energy().PainGain, 0.0F, 1.0F);
+            const float pain        = std::clamp((damage - m_prevDamage) * (float)Energy().PainGain * m_painScale, 0.0F, 1.0F);
 
             reward = std::clamp(std::max(eatReward, 0.0F) + std::max(scentReward, 0.0F), 0.0F, 1.0F) - pain;
         }

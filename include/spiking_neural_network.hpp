@@ -69,6 +69,9 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         // Grid size set for all creatures, the learned network keeps the bottom right corner
         void EnsureSize(const codeframe::Point2D<unsigned int>& size);
 
+        // Neuron grid side, 0 before the first size is set
+        unsigned int GetSide() const { return m_CurrentSize.X(); }
+
         // Checkpoint with runtime state into the brain folder, the vectors above are emptied.
         // False when the network never ran, the vectors keep the brain then
         bool SaveBrainFile(std::string& fileName);

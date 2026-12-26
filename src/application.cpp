@@ -61,6 +61,7 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetGenomeWidget(), &GenomeWidget::SetObject);
+    m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetRankingWidget(), &RankingWidget::SetObject);
     m_ConstElementsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
     m_ConstElementsFactory.signalElementDel.connect(&m_World, &World::DelConst);
     m_ConstElementsFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
@@ -73,17 +74,21 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_Zones.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
     m_Zones.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
     m_EnergyPointsFactory.SetZones(&m_Zones);
+    m_EntityFactory.SetZones(&m_Zones);
 
     // Removed objects (dead creatures, eaten energy, deleted lines) leave the views showing them
     m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
     m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::OnObjectDisposed);
     m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::OnObjectDisposed);
     m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetGenomeWidget(), &GenomeWidget::OnObjectDisposed);
+    m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetRankingWidget(), &RankingWidget::OnObjectDisposed);
     m_ConstElementsFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
     m_EnergyPointsFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
 
     m_Widgets.GetInformationWidget().SetEntityFactory(m_EntityFactory);
     m_Widgets.GetGenomeWidget().SetEntityFactory(m_EntityFactory);
+    m_Widgets.GetRankingWidget().SetEntityFactory(m_EntityFactory);
+    m_Widgets.GetRankingWidget().SetZones(m_Zones);
     m_Widgets.GetInformationWidget().SetZones(m_Zones);
 
     // World settings (zones, probe) in the property editor, the object is not owned by the pointer

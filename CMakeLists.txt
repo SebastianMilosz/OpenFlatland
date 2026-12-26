@@ -60,6 +60,7 @@ set(OpenFlatland_AppSRC
     src/performance_logger.cpp
     src/physics_body.cpp
     src/property_editor_widget.cpp
+    src/ranking_widget.cpp
     src/spiking_neural_network.cpp
     src/neural_population.cpp
     src/neuron_layer.cpp

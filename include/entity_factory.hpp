@@ -12,6 +12,8 @@
 #include "world.hpp"
 #include "entity.hpp"
 
+class EnvironmentZones;
+
 class EntityFactory : public codeframe::ObjectContainer
 {
         CODEFRAME_META_CLASS_NAME( "EntityFactory" );
@@ -30,8 +32,12 @@ class EntityFactory : public codeframe::ObjectContainer
         codeframe::Property<int>   MinPopulation;
         codeframe::Property<int>   MaxPopulation;
 
-        // Neuron grid of every brain, learned networks keep the bottom right corner when it changes
+        // Brain size of creatures made from scratch (Add Node), a child has the size of its parent,
+        // sometimes one step larger or smaller. Learned networks keep the bottom right corner
         codeframe::Property< codeframe::Point2D<unsigned int> > BrainSize;
+        codeframe::Property<float> BrainSizeChance;
+        codeframe::Property<float> BrainCost;
+        codeframe::Property<float> PainScale;
 
         smart_ptr<Entity> Create( int x, int y, int z );
 
@@ -59,6 +65,9 @@ class EntityFactory : public codeframe::ObjectContainer
         // Fast speeds: brain phases run in parallel even for a few creatures (see PHASES_PARALLEL_CREATURES)
         void SetParallel(const bool parallel) { m_parallel = parallel; }
 
+        // Safe zone (level 0) for the extinction guard, nullptr = where the parent was
+        void SetZones(const EnvironmentZones* zones) { m_zones = zones; }
+
         // Input and output phases of the brains run in parallel at every speed from this many creatures
         static constexpr int PHASES_PARALLEL_CREATURES = 8;
 
@@ -72,6 +81,7 @@ class EntityFactory : public codeframe::ObjectContainer
             {
                 SCALE,      ///< Multiplicative noise within minValue..maxValue (Mutate)
                 ANGLE,      ///< Additive degrees, vision field of view (MutateGenome)
+                STEP,       ///< Brain size: one size step up or down with BrainSizeChance (MutateGenome)
                 NONE        ///< Not inherited yet, every creature has the default
             };
 
@@ -100,8 +110,11 @@ class EntityFactory : public codeframe::ObjectContainer
                                            );
 
     private:
-        static constexpr float WEIGHT_NOISE  = 0.05F; ///< Weight mutation at MutationRate 0.1, scaled with it
-        static constexpr float CLEAR_CHANCE  = 0.02F; ///< Share of unconsolidated synapses cleared in a child
+        static constexpr float WEIGHT_NOISE    = 0.05F; ///< Weight mutation at MutationRate 0.1, scaled with it
+        static constexpr int   BRAIN_SIDE_MIN  = 16;    ///< Brain grid side, sizes in steps: few pools of one shape
+        static constexpr int   BRAIN_SIDE_MAX  = 48;
+        static constexpr int   BRAIN_SIDE_STEP = 8;
+        static constexpr float CLEAR_CHANCE    = 0.02F; ///< Share of unconsolidated synapses cleared in a child
 
         void Reproduce();
         void GuardPopulation();
@@ -117,10 +130,18 @@ class EntityFactory : public codeframe::ObjectContainer
         bool               m_parallel = false;
         std::mt19937       m_generator;
 
-        // Fittest creature so far, kept after death for the extinction guard
-        smart_ptr<Entity>       m_fittest;
-        float                   m_fittestFitness = -1.0F;
-        codeframe::Point2D<int> m_fittestPosition;
+        // Fittest creatures so far, best first, kept after death for the extinction guard
+        struct Fame
+        {
+            smart_ptr<Entity>       entity;
+            float                   fitness;
+            codeframe::Point2D<int> position;   ///< Where it was last seen (died)
+        };
+
+        static constexpr size_t HALL_OF_FAME = 8U;
+
+        std::vector<Fame>       m_hallOfFame;
+        const EnvironmentZones* m_zones = nullptr;
 };
 
 #endif // ENTITYFACTORY_HPP

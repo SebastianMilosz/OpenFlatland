@@ -84,10 +84,12 @@ GUIWidgetsLayer::GUIWidgetsLayer(sf::RenderWindow& window, ObjectNode& parent, c
     m_PropertyEditorOpen(true),
     m_AnnViewerWidgetOpen(true),
     m_GenomeWidgetOpen(true),
+    m_RankingWidgetOpen(true),
     m_VisionViewerWidgetOpen(true),
     m_InformationWidgetOpen(true),
     m_ToolboxOpen(true),
     m_ConsoleWidget(parent),
+    m_RankingWidget(window),
     m_InformationWidget(window)
 {
     if (ImGui::SFML::Init(m_window))
@@ -377,6 +379,7 @@ void GUIWidgetsLayer::Draw()
             if (ImGui::MenuItem("PropertyEditor", NULL, m_PropertyEditorOpen)) { if( m_PropertyEditorOpen ) m_PropertyEditorOpen = false; else m_PropertyEditorOpen = true; }
             if (ImGui::MenuItem("AnnViewer", NULL, m_AnnViewerWidgetOpen)) { if( m_AnnViewerWidgetOpen ) m_AnnViewerWidgetOpen = false; else m_AnnViewerWidgetOpen = true; }
             if (ImGui::MenuItem("Genome", NULL, m_GenomeWidgetOpen)) { m_GenomeWidgetOpen = !m_GenomeWidgetOpen; }
+            if (ImGui::MenuItem("Ranking", NULL, m_RankingWidgetOpen)) { m_RankingWidgetOpen = !m_RankingWidgetOpen; }
             if (ImGui::MenuItem("Informations", NULL, m_InformationWidgetOpen)) { if( m_InformationWidgetOpen ) m_InformationWidgetOpen = false; else m_InformationWidgetOpen = true; }
             if (ImGui::MenuItem("Toolbox", NULL, m_ToolboxOpen)) { m_ToolboxOpen = !m_ToolboxOpen; }
             ImGui::EndMenu();
@@ -412,6 +415,11 @@ void GUIWidgetsLayer::Draw()
     if (m_GenomeWidgetOpen == true)
     {
         m_GenomeWidget.Draw("Genome", &m_GenomeWidgetOpen);
+    }
+
+    if (m_RankingWidgetOpen == true)
+    {
+        m_RankingWidget.Draw("Ranking", &m_RankingWidgetOpen);
     }
 
     if (m_VisionViewerWidgetOpen == true)

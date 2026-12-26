@@ -239,6 +239,45 @@ bool EnvironmentZones::RandomPointInside( std::mt19937& generator, codeframe::Po
 
 /*****************************************************************************/
 /**
+  * @brief A shape of the level is picked by its area, then a place inside it
+ **
+******************************************************************************/
+bool EnvironmentZones::RandomPointOfLevel( const uint32_t level, std::mt19937& generator, codeframe::Point2D<int>& point ) const
+{
+    float total = 0.0F;
+
+    for (const ShapeInfo& info : m_shapes)
+    {
+        total += (info.level == level) ? info.area : 0.0F;
+    }
+
+    if ((Enabled.GetConstValue() == false) || (total <= 0.0F))
+    {
+        return false;
+    }
+
+    std::uniform_real_distribution<float> pick( 0.0F, total );
+    float                                 at = pick( generator );
+
+    for (const ShapeInfo& info : m_shapes)
+    {
+        if (info.level != level)
+        {
+            continue;
+        }
+
+        at -= info.area;
+
+        if (at <= 0.0F)
+        {
+            return RandomPointInShape( *info.shape, info.level, generator, point );
+        }
+    }
+    return false;
+}
+
+/*****************************************************************************/
+/**
   * @brief Hazards do not all move in the same step
  **
 ******************************************************************************/

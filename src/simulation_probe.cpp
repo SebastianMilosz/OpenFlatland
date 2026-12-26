@@ -107,7 +107,7 @@ bool SimulationProbe::Open()
 
     m_started = std::chrono::steady_clock::now();
     m_world     << "step,seconds,creatures,zone_counts,food_points,food_energy,hazards,mean_energy,mean_gained,mean_damage\n";
-    m_creatures << "step,name,x,y,zone,energy,gained,damage,meals,age,motor0,motor1,danger_seen,food_seen\n";
+    m_creatures << "step,name,generation,brain,x,y,zone,energy,gained,damage,meals,age,motor0,motor1,danger_seen,food_seen\n";
     return true;
 }
 
@@ -243,7 +243,7 @@ void SimulationProbe::WriteCreatures( EntityFactory& creatures, const Environmen
             foodSeen = std::max( foodSeen, std::clamp( (green - std::fmax( red, blue )) / 255.0F, 0.0F, 1.0F ) );
         }
 
-        m_creatures << m_step << ',' << entity->Identity().ObjectName() << ',' << (int)position.x << ',' << (int)position.y << ','
+        m_creatures << m_step << ',' << entity->Identity().ObjectName() << ',' << (int)entity->Generation << ',' << entity->GetEngine().GetNetwork().GetSide() << ',' << (int)position.x << ',' << (int)position.y << ','
                     << zones.ZoneOf( position.x, position.y ) << ',' << (float)energy.Energy << ',' << energy.GetEnergyGained() << ','
                     << energy.GetDamageTaken() << ',' << energy.GetMeals() << ',' << energy.GetAgeSteps() << ','
                     << ((motors.size() > 0U) ? motors[0] : 0.0F) << ',' << ((motors.size() > 1U) ? motors[1] : 0.0F) << ','

@@ -20,7 +20,8 @@ class EnvironmentZones;
   *        probe folder next to the program, for analysis outside the GUI.
   *
   *   world.csv     - one line per interval: population, zones, food, hazards
-  *   creatures.csv - one line per creature per interval: place, zone, energy,
+  *   creatures.csv - one line per creature per interval: generation, brain
+  *                   size, place, zone, energy,
   *                   damage, meals, motors, strongest danger and food seen
   *   shot_<step>.png - screenshot every ScreenshotSteps steps
   *

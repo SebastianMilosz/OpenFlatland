@@ -61,6 +61,9 @@ class EnvironmentZones : public codeframe::ObjectContainer, public DrawableObjec
         // Uniform by area over all shapes, false when there is none
         bool RandomPointInside( std::mt19937& generator, codeframe::Point2D<int>& point ) const;
 
+        // Uniform by area over the shapes of one level, false when there is none
+        bool RandomPointOfLevel( const uint32_t level, std::mt19937& generator, codeframe::Point2D<int>& point ) const;
+
         // Shapes read again, tint and hazards placed again when they changed. Every
         // frame (editing while paused) and by Update
         void Refresh();

@@ -21,6 +21,9 @@ class EntityGhost : public EntityShell
 
         // Step phases around NeuralPopulation::Step
         void PrepareNeuralNetworks();
+
+        // Pain multiplier of the creature factory, applied on top of the pain gain gene
+        void SetPainScale(const float scale) { m_painScale = scale; }
         void FinishNeuralNetworks();
 
         ArtificialNeuronEngine& GetEngine() { return m_NeuronEngine; }
@@ -36,6 +39,7 @@ class EntityGhost : public EntityShell
         bool  m_prevEnergyValid;
         float m_prevScent;
         float m_prevDamage;
+        float m_painScale;
 };
 
 #endif // ENTITYGHOST_HPP

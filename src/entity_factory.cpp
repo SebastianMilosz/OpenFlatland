@@ -1,4 +1,5 @@
 #include "entity_factory.hpp"
+#include "environment_zones.hpp"
 
 #include <typeinfo.hpp>
 #include <utilities/LoggerUtilities.h>
@@ -24,11 +25,13 @@ EntityFactory::EntityFactory( const std::string& name, ObjectNode* parent ) :
     Reproduction   ( this, "Reproduction"   , true   , cPropertyInfo().Kind( KIND_LOGIC  ).Description("Creatures with enough energy split into two") ),
     ReproduceEnergy( this, "ReproduceEnergy", 1500.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Energy at which a creature splits, each half gets half") ),
     MutationRate   ( this, "MutationRate"   , 0.1F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Strength of mutations in a child, 0 = exact copy") ),
-    MinPopulation  ( this, "MinPopulation"  , 10     , cPropertyInfo().Kind( KIND_NUMBER ).Description("Below this, children of the fittest creature so far are added") ),
+    MinPopulation  ( this, "MinPopulation"  , 10     , cPropertyInfo().Kind( KIND_NUMBER ).Description("Below this, children of the best creatures so far are added in the safe zone (level 0)") ),
     MaxPopulation  ( this, "MaxPopulation"  , 100    , cPropertyInfo().Kind( KIND_NUMBER ).Description("No reproduction above this population") ),
-    BrainSize      ( this, "BrainSize"      , Point2D<unsigned int>( 32U, 32U ), cPropertyInfo().Kind( KIND_2DPOINT, KIND_NUMBER ).Description("Neuron grid of every brain. Learned networks keep the bottom right corner when it grows") ),
-    m_generator( std::random_device()() ),
-    m_fittest( nullptr )
+    BrainSize      ( this, "BrainSize"      , Point2D<unsigned int>( 32U, 32U ), cPropertyInfo().Kind( KIND_2DPOINT, KIND_NUMBER ).Description("Neuron grid of creatures made from scratch (Add Node), children inherit the size of their parent") ),
+    BrainSizeChance( this, "BrainSizeChance", 0.05F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Chance that the brain of a child is one size larger or smaller (8 neurons per side, 16..48)") ),
+    BrainCost      ( this, "BrainCost"      , 0.02F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy a brain uses per step for every 1000 neurons, a large brain must pay for itself") ),
+    PainScale      ( this, "PainScale"      , 3.0F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Pain multiplier of all creatures, on top of their pain gain gene") ),
+    m_generator( std::random_device()() )
 {
     //ctor
 }
@@ -51,9 +54,23 @@ void EntityFactory::UpdateLife()
             continue;
         }
 
-        EntityEnergy& energy = entity->Energy();
+        EntityEnergy&         energy  = entity->Energy();
+        SpikingNeuralNetwork& network = entity->GetEngine().GetNetwork();
 
-        entity->GetEngine().GetNetwork().EnsureSize( BrainSize.GetConstValue() );
+        // Made from scratch: the default size. Afterwards a brain keeps its size, children inherit it
+        if ( network.GetSide() == 0U )
+        {
+            network.EnsureSize( BrainSize.GetConstValue() );
+        }
+
+        // Thinking costs energy, more neurons more energy
+        if ( energy.IsInitialized() == true )
+        {
+            const Point2D<unsigned int>& grid    = network.CellPoolSize.GetConstValue();
+            const float                  neurons = (float)(grid.X() * grid.Y());
+
+            energy.Energy = std::max( (float)energy.Energy - std::max( (float)BrainCost, 0.0F ) * neurons / 1000.0F, 0.0F );
+        }
 
         if ( energy.IsInitialized() == false )
         {
@@ -145,19 +162,37 @@ unsigned int EntityFactory::ValidCount()
 
 /*****************************************************************************/
 /**
-  * @brief Keeps the fittest creature (also after death) for the extinction guard
+  * @brief Hall of fame: the best creatures so far (also after death) for the
+  *        extinction guard and the brain export
  **
 ******************************************************************************/
 void EntityFactory::RememberIfFittest( smart_ptr<Entity> entity, const Point2D<int>& position )
 {
     const float fitness = Fitness( *entity );
 
-    if ( fitness > m_fittestFitness )
+    // A creature already in the hall is updated, it keeps gaining while alive
+    auto known = std::find_if( m_hallOfFame.begin(), m_hallOfFame.end(),
+                               [&entity]( const Fame& fame ) { return smart_ptr_getRaw( fame.entity ) == smart_ptr_getRaw( entity ); } );
+
+    if ( known != m_hallOfFame.end() )
     {
-        m_fittest         = entity;
-        m_fittestFitness  = fitness;
-        m_fittestPosition = position;
+        known->fitness  = std::max( known->fitness, fitness );
+        known->position = position;
     }
+    else if ( (m_hallOfFame.size() < HALL_OF_FAME) || (fitness > m_hallOfFame.back().fitness) )
+    {
+        if ( m_hallOfFame.size() >= HALL_OF_FAME )
+        {
+            m_hallOfFame.pop_back();
+        }
+        m_hallOfFame.push_back( { entity, fitness, position } );
+    }
+    else
+    {
+        return;
+    }
+
+    std::sort( m_hallOfFame.begin(), m_hallOfFame.end(), []( const Fame& a, const Fame& b ) { return a.fitness > b.fitness; } );
 }
 
 /*****************************************************************************/
@@ -202,7 +237,8 @@ void EntityFactory::Reproduce()
 
 /*****************************************************************************/
 /**
-  * @brief Below the minimum population a child of the fittest creature so far is added
+  * @brief Below the minimum population a child of one of the best creatures
+  *        so far is added in the safe zone
  **
 ******************************************************************************/
 void EntityFactory::GuardPopulation()
@@ -212,7 +248,7 @@ void EntityFactory::GuardPopulation()
         return;
     }
 
-    // Fittest living creature, it may beat the remembered one
+    // Living creatures may beat the remembered ones
     for ( unsigned int n = 0U; n < Count(); n++ )
     {
         smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( Get( n ) );
@@ -223,16 +259,31 @@ void EntityFactory::GuardPopulation()
         }
     }
 
-    if ( smart_ptr_isValid( m_fittest ) == false )
+    if ( m_hallOfFame.empty() )
     {
         return;
     }
 
-    // A living parent gives birth where it is, a dead one where it died. One per step
-    const bool        alive    = ( (const b2Body*)nullptr != m_fittest->GetDescriptor().Body );
-    const Point2D<int> position = alive ? PositionOf( *m_fittest ) : m_fittestPosition;
+    // Parent from the hall of fame, the better ones more often (rank weights 8, 7 .. 1)
+    std::vector<float> weights;
+    for ( size_t rank = 0U; rank < m_hallOfFame.size(); rank++ )
+    {
+        weights.push_back( (float)(m_hallOfFame.size() - rank) );
+    }
+    std::discrete_distribution<size_t> pick( weights.begin(), weights.end() );
+    Fame& parent = m_hallOfFame[pick( m_generator )];
 
-    (void)CreateChild( *m_fittest, position, (float)InitialEnergy );
+    // Born in the safe zone, otherwise where the parent is or died. One per step
+    Point2D<int> position;
+    const bool   safe = ((const EnvironmentZones*)nullptr != m_zones) && m_zones->RandomPointOfLevel( 0U, m_generator, position );
+
+    if ( safe == false )
+    {
+        const bool alive = ( (const b2Body*)nullptr != parent.entity->GetDescriptor().Body );
+        position = alive ? PositionOf( *parent.entity ) : parent.position;
+    }
+
+    (void)CreateChild( *parent.entity, position, (float)InitialEnergy );
 }
 
 /*****************************************************************************/
@@ -275,6 +326,13 @@ const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
     static const std::vector<Gene> GENES =
     {
         // Brain: learning and neuron dynamics
+        { "Brain size"      , "Brain" , "Neuron grid side, 16..48 in steps of 8. A larger brain costs more energy every step", (float)BRAIN_SIDE_MIN, (float)BRAIN_SIDE_MAX, false, M::STEP,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().GetSide(); },
+          [](Entity& e, const float v)
+          {
+              const int side = std::clamp( (int)std::lround( v / (float)BRAIN_SIDE_STEP ) * BRAIN_SIDE_STEP, BRAIN_SIDE_MIN, BRAIN_SIDE_MAX );
+              e.GetEngine().GetNetwork().EnsureSize( Point2D<unsigned int>( (unsigned int)side, (unsigned int)side ) );
+          } },
         { "Stdp rate"       , "Brain" , "Weight change per causal spike pair", 0.001F, 0.2F, true, M::SCALE,
           [](Entity& e) { return (float)e.GetEngine().GetNetwork().StdpRate; },
           [](Entity& e, const float v) { e.GetEngine().GetNetwork().StdpRate = v; } },
@@ -376,6 +434,18 @@ void EntityFactory::MutateGenome( Entity& child, Entity& parent )
         {
             gene.set( child, Mutate( gene.get( parent ), gene.minValue, gene.maxValue ) );
         }
+        else if ( gene.mutation == Gene::Mutation::STEP )
+        {
+            // Rarely one size larger or smaller, the learned network moves along
+            std::uniform_real_distribution<float> chance( 0.0F, 1.0F );
+            float value = gene.get( parent );
+
+            if ( chance( m_generator ) < std::max( (float)BrainSizeChance, 0.0F ) )
+            {
+                value += ( chance( m_generator ) < 0.5F ) ? -(float)BRAIN_SIDE_STEP : (float)BRAIN_SIDE_STEP;
+            }
+            gene.set( child, std::clamp( value, gene.minValue, gene.maxValue ) );
+        }
     }
 
     child.Motion().MoveCost      = (float)parent.Motion().MoveCost;
@@ -464,6 +534,7 @@ void EntityFactory::CalculateNeuralNetworks()
     }
 
     const bool parallel = m_parallel || ((int)entities.size() >= PHASES_PARALLEL_CREATURES);
+    const float painScale = std::max( (float)PainScale, 0.0F );
 
     // The first brain access waits for the background step of the last call
     #pragma omp parallel for schedule(dynamic, 1) if(parallel)
@@ -475,6 +546,7 @@ void EntityFactory::CalculateNeuralNetworks()
     #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int n = 0; n < (int)entities.size(); n++ )
     {
+        entities[n]->SetPainScale( painScale );
         entities[n]->PrepareNeuralNetworks();
     }
 
@@ -601,8 +673,8 @@ std::string EntityFactory::ExportBrain( Entity& entity, const std::string& direc
 ******************************************************************************/
 std::string EntityFactory::ExportBest( const std::string& directory )
 {
-    smart_ptr<Entity> best        = m_fittest;
-    float             bestFitness = smart_ptr_isValid( m_fittest ) ? m_fittestFitness : -1.0F;
+    smart_ptr<Entity> best        = m_hallOfFame.empty() ? smart_ptr<Entity>( nullptr ) : m_hallOfFame.front().entity;
+    float             bestFitness = m_hallOfFame.empty() ? -1.0F : m_hallOfFame.front().fitness;
 
     for ( unsigned int n = 0U; n < Count(); n++ )
     {

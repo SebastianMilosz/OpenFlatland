@@ -9,6 +9,7 @@
 #include "property_editor_widget.hpp"
 #include "ann_viewer_widget.hpp"
 #include "genome_widget.hpp"
+#include "ranking_widget.hpp"
 #include "entity_vision_viewer_widget.hpp"
 #include "information_widget.hpp"
 
@@ -169,6 +170,7 @@ class GUIWidgetsLayer
         PropertyEditorWidget&   GetPropertyEditorWidget() { return m_PropertyEditorWidget; }
         AnnViewerWidget&        GetAnnViewerWidget() { return m_AnnViewerWidget; }
         GenomeWidget&           GetGenomeWidget() { return m_GenomeWidget; }
+        RankingWidget&          GetRankingWidget() { return m_RankingWidget; }
         VisionViewerWidget&     GetVisionViewerWidget() { return m_VisionViewerWidget; }
         InformationWidget&      GetInformationWidget() { return m_InformationWidget; }
 
@@ -185,6 +187,7 @@ class GUIWidgetsLayer
         bool           m_PropertyEditorOpen = false;
         bool           m_AnnViewerWidgetOpen = false;
         bool           m_GenomeWidgetOpen = false;
+        bool           m_RankingWidgetOpen = false;
         bool           m_VisionViewerWidgetOpen = false;
         bool           m_InformationWidgetOpen = false;
         bool           m_ToolboxOpen = false;
@@ -208,6 +211,7 @@ class GUIWidgetsLayer
         PropertyEditorWidget m_PropertyEditorWidget;
         AnnViewerWidget      m_AnnViewerWidget;
         GenomeWidget         m_GenomeWidget;
+        RankingWidget        m_RankingWidget;
         VisionViewerWidget   m_VisionViewerWidget;
         InformationWidget    m_InformationWidget;
 };
