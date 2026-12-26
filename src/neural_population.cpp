@@ -7,6 +7,10 @@
 #include <cstring>
 #include <random>
 
+#if defined(_WIN32)
+    #include <windows.h>
+#endif
+
 /*****************************************************************************/
 /**
   * @brief Created on first use, never destroyed: networks release their slots
@@ -183,6 +187,8 @@ NeuralPopulation::Slot NeuralPopulation::TakeSlot(Pool& pool)
 ******************************************************************************/
 NeuralPopulation::Slot NeuralPopulation::Acquire(const Shape& shape, const std::vector<SnnPortDesc>& ports)
 {
+    WaitStep();
+
     std::lock_guard<std::mutex> lock(m_mutex);
 
     if (m_context == nullptr)
@@ -213,6 +219,8 @@ NeuralPopulation::Slot NeuralPopulation::Acquire(const Shape& shape, const std::
 ******************************************************************************/
 NeuralPopulation::Slot NeuralPopulation::AcquireNear(const Slot& parent)
 {
+    WaitStep();
+
     {
         std::lock_guard<std::mutex> lock(m_mutex);
 
@@ -248,6 +256,8 @@ NeuralPopulation::Slot NeuralPopulation::AcquireNear(const Slot& parent)
 ******************************************************************************/
 void NeuralPopulation::Release(Slot& slot)
 {
+    WaitStep();
+
     if (slot.IsValid() == false)
     {
         return;
@@ -270,6 +280,8 @@ void NeuralPopulation::Release(Slot& slot)
 ******************************************************************************/
 bool NeuralPopulation::Inherit(const Slot& child, const Slot& parent, const float weightNoise, const float clearChance)
 {
+    WaitStep();
+
     if ((child.IsValid() == false) || (parent.IsValid() == false) || ((child.pool->shape == parent.pool->shape) == false))
     {
         return false;
@@ -310,6 +322,8 @@ bool NeuralPopulation::Inherit(const Slot& child, const Slot& parent, const floa
 ******************************************************************************/
 bool NeuralPopulation::SetParams(const Slot& slot, const SnnModelParams& params)
 {
+    WaitStep();
+
     if (m_api->SetParams(slot.pool->population, slot.index, &params) != SNN_OK)
     {
         LogError("model parameters refused");
@@ -320,26 +334,36 @@ bool NeuralPopulation::SetParams(const Slot& slot, const SnnModelParams& params)
 
 float* NeuralPopulation::Inputs(const Slot& slot)
 {
+    WaitStep();
+
     return slot.pool->inputs.data() + static_cast<size_t>(slot.index) * slot.pool->shape.inputs;
 }
 
 float& NeuralPopulation::Reward(const Slot& slot)
 {
+    WaitStep();
+
     return slot.pool->rewards[slot.index];
 }
 
 const float* NeuralPopulation::Outputs(const Slot& slot) const
 {
+    WaitStep();
+
     return slot.pool->outputs.data() + static_cast<size_t>(slot.index) * slot.pool->shape.outputs;
 }
 
 void NeuralPopulation::MarkStepped(const Slot& slot)
 {
+    WaitStep();
+
     slot.pool->stepped[slot.index] = 1U;
 }
 
 const NeuralPopulation::Shape& NeuralPopulation::GetShape(const Slot& slot) const
 {
+    WaitStep();
+
     return slot.pool->shape;
 }
 
@@ -350,11 +374,15 @@ const NeuralPopulation::Shape& NeuralPopulation::GetShape(const Slot& slot) cons
 ******************************************************************************/
 bool NeuralPopulation::ReadState(const Slot& slot, const SnnStateField field, void* buffer, const size_t bufferSize) const
 {
+    WaitStep();
+
     return m_api->ReadState(slot.pool->population, slot.index, field, buffer, bufferSize) == SNN_OK;
 }
 
 bool NeuralPopulation::WriteState(const Slot& slot, const SnnStateField field, const void* buffer, const size_t bufferSize)
 {
+    WaitStep();
+
     if (m_api->WriteState(slot.pool->population, slot.index, field, buffer, bufferSize) != SNN_OK)
     {
         LogError("state not accepted");
@@ -365,10 +393,92 @@ bool NeuralPopulation::WriteState(const Slot& slot, const SnnStateField field, c
 
 /*****************************************************************************/
 /**
-  * @brief One batched step of every pool. Slots without new inputs are frozen
+  * @brief Starts the step of all pools on the worker thread and returns. The
+  *        previous step is finished first, the worker starts on first use
  **
 ******************************************************************************/
-void NeuralPopulation::Step(const bool parallel)
+void NeuralPopulation::StepAsync(const bool parallel)
+{
+    WaitStep();
+
+    if (m_context == nullptr)
+    {
+        return;
+    }
+
+    if (m_stepThread.joinable() == false)
+    {
+        m_stepThread = std::thread(&NeuralPopulation::StepWorker, this);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_stepMutex);
+        m_stepParallel  = parallel;
+        m_stepRequested = true;
+        m_stepBusy.store(true, std::memory_order_release);
+    }
+    m_stepStart.notify_one();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Returns when no step runs. Fast when idle: one atomic read, so it
+  *        can be called by every brain access, from many threads
+ **
+******************************************************************************/
+void NeuralPopulation::WaitStep() const
+{
+    if (m_stepBusy.load(std::memory_order_acquire) == false)
+    {
+        return;
+    }
+
+    std::unique_lock<std::mutex> lock(m_stepMutex);
+    m_stepDone.wait(lock, [this]() { return m_stepBusy.load(std::memory_order_acquire) == false; });
+}
+
+/*****************************************************************************/
+/**
+  * @brief Worker thread: one step per request. Clearing busy after the step
+  *        makes its outputs visible to the thread that waits
+ **
+******************************************************************************/
+void NeuralPopulation::StepWorker()
+{
+#if defined(_WIN32)
+    // It only feeds the GPU and waits, but it must not wait for a free core
+    // while the senses run on all of them
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+#endif
+
+    for (;;)
+    {
+        bool parallel = false;
+
+        {
+            std::unique_lock<std::mutex> lock(m_stepMutex);
+            m_stepStart.wait(lock, [this]() { return m_stepRequested; });
+            m_stepRequested = false;
+            parallel        = m_stepParallel;
+        }
+
+        RunStep(parallel);
+
+        {
+            std::lock_guard<std::mutex> lock(m_stepMutex);
+            m_stepBusy.store(false, std::memory_order_release);
+        }
+        m_stepDone.notify_all();
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief One batched step of every pool (background thread). Slots without
+  *        new inputs are frozen
+ **
+******************************************************************************/
+void NeuralPopulation::RunStep(const bool parallel)
 {
     if (m_context == nullptr)
     {
@@ -431,6 +541,8 @@ void NeuralPopulation::Step(const bool parallel)
 ******************************************************************************/
 NeuralPopulation::ApplyResult NeuralPopulation::ApplyBrainFile(const Slot& slot, const std::string& path)
 {
+    WaitStep();
+
     SnnBrain* brain = nullptr;
 
     if (m_api->LoadBrain(m_context, path.c_str(), &brain) != SNN_OK)
@@ -461,6 +573,8 @@ NeuralPopulation::ApplyResult NeuralPopulation::ApplyBrainFile(const Slot& slot,
 ******************************************************************************/
 bool NeuralPopulation::LoadBrainToHost(const std::string& path, HostBrain& host)
 {
+    WaitStep();
+
     SnnBrain*      brain      = nullptr;
     SnnPopulation* population = nullptr;
 
@@ -507,6 +621,8 @@ bool NeuralPopulation::LoadBrainToHost(const std::string& path, HostBrain& host)
 ******************************************************************************/
 bool NeuralPopulation::SaveBrainFile(const Slot& slot, const std::string& path, const bool withState, const Provenance& provenance)
 {
+    WaitStep();
+
     SnnBrain* brain = nullptr;
 
     if (m_api->CaptureBrain(slot.pool->population, slot.index, withState ? 1 : 0, &brain) != SNN_OK)

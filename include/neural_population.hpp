@@ -3,9 +3,12 @@
 
 #include <snn/snn_api.h>
 
+#include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -15,10 +18,13 @@
   *
   * Networks of the same shape share a population (pool) and are stepped
   * together in one batched call. A pool has a fixed number of slots, a new
-  * pool is added when all are taken. Step order of a simulation step:
-  *   1. every network writes its inputs and reward to its slot (parallel)
-  *   2. Step() runs all pools
-  *   3. every network reads its outputs (parallel)
+  * pool is added when all are taken. Order of a simulation step:
+  *   1. every network reads the outputs of the step started last time (parallel)
+  *   2. every network writes its inputs and reward to its slot (parallel)
+  *   3. StepAsync() starts the step of all pools on a background thread
+  * The CPU work until the next simulation step (physics, senses, life) runs
+  * while the brains are computed, so the muscles act one step after the
+  * senses. Every method touching a brain waits for the background step first.
   * Slots not written in a step are inactive, they keep their state frozen.
  **
 ******************************************************************************/
@@ -89,8 +95,12 @@ class NeuralPopulation
         bool ReadState(const Slot& slot, SnnStateField field, void* buffer, size_t bufferSize) const;
         bool WriteState(const Slot& slot, SnnStateField field, const void* buffer, size_t bufferSize);
 
-        // All pools, threads only at higher simulation speeds (idle threads busy wait)
-        void Step(bool parallel);
+        // All pools in the background, returns at once. Threads in the core only at
+        // higher simulation speeds (idle threads busy wait)
+        void StepAsync(bool parallel);
+
+        // Background step finished, every method touching a brain calls it itself
+        void WaitStep() const;
 
         const Shape& GetShape(const Slot& slot) const;
 
@@ -136,12 +146,24 @@ class NeuralPopulation
         Pool* CreatePool(const Shape& shape, const std::vector<SnnPortDesc>& ports);
         Slot  TakeSlot(Pool& pool);
         void  LogError(const char* what) const;
+        void  RunStep(bool parallel);
+        void  StepWorker();
 
         const SnnApi*                      m_api;
         SnnContext*                        m_context;
         std::vector< std::unique_ptr<Pool> > m_pools;
         std::mutex                         m_mutex;
         std::string                        m_brainDirectory;
+
+        // Background step: a worker thread for the life of the program (the instance
+        // is never destroyed, the thread is never joined)
+        std::thread                        m_stepThread;
+        mutable std::mutex                 m_stepMutex;
+        std::condition_variable            m_stepStart;
+        mutable std::condition_variable    m_stepDone;
+        std::atomic<bool>                  m_stepBusy{false};
+        bool                               m_stepRequested = false;
+        bool                               m_stepParallel  = false;
 };
 
 /*****************************************************************************/

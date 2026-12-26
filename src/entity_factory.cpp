@@ -439,7 +439,10 @@ bool EntityFactory::Dispose( smart_ptr<codeframe::ObjectNode> obj )
 
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Muscles from the brain step started last time, senses into the
+  *        slots, then the next brain step in the background: the CPU work
+  *        until the next call (physics, senses, life) overlaps it. Muscles
+  *        act one step (1/60 s) after the senses
  **
 ******************************************************************************/
 void EntityFactory::CalculateNeuralNetworks()
@@ -460,8 +463,14 @@ void EntityFactory::CalculateNeuralNetworks()
         }
     }
 
-    // Senses into the slots, one batched step of all brains, muscles from the slots
     const bool parallel = m_parallel || ((int)entities.size() >= PHASES_PARALLEL_CREATURES);
+
+    // The first brain access waits for the background step of the last call
+    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
+    for ( int n = 0; n < (int)entities.size(); n++ )
+    {
+        entities[n]->FinishNeuralNetworks();
+    }
 
     #pragma omp parallel for schedule(dynamic, 1) if(parallel)
     for ( int n = 0; n < (int)entities.size(); n++ )
@@ -469,13 +478,7 @@ void EntityFactory::CalculateNeuralNetworks()
         entities[n]->PrepareNeuralNetworks();
     }
 
-    NeuralPopulation::Instance().Step( m_parallel );
-
-    #pragma omp parallel for schedule(dynamic, 1) if(parallel)
-    for ( int n = 0; n < (int)entities.size(); n++ )
-    {
-        entities[n]->FinishNeuralNetworks();
-    }
+    NeuralPopulation::Instance().StepAsync( m_parallel );
 }
 
 /*****************************************************************************/
