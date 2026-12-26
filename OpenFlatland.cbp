@@ -38,6 +38,10 @@
 					<Add library="ws2_32" />
 					<Add library="winmm" />
 					<Add library="gdi32" />
+					<Add directory="build/libraries/SFML/lib" />
+					<Add directory="build/libraries/imgui-sfml" />
+					<Add directory="build/libraries/box2d/src" />
+					<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 				</Linker>
 			</Target>
 			<Target title="Release">
@@ -69,7 +73,15 @@
 					<Add library="opengl32" />
 					<Add library="winmm" />
 					<Add library="gdi32" />
+					<Add directory="build_release/libraries/SFML/lib" />
+					<Add directory="build_release/libraries/imgui-sfml" />
+					<Add directory="build_release/libraries/box2d/src" />
+					<Add directory="build_release/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 				</Linker>
+				<ExtraCommands>
+					<Add before="cmd /c if not exist &quot;$(PROJECT_DIR)build_release\CMakeCache.txt&quot; cmake -S &quot;$(PROJECT_DIR).&quot; -B &quot;$(PROJECT_DIR)build_release&quot; -G &quot;MinGW Makefiles&quot; -DCMAKE_BUILD_TYPE=Release" />
+					<Add before="cmd /c cmake --build &quot;$(PROJECT_DIR)build_release&quot; --target box2d lua sfml-graphics sfml-window sfml-system sfml-network sfml-main -j 8" />
+				</ExtraCommands>
 			</Target>
 			<Target title="ReleaseMP">
 				<Option output="../bin/OpenFlatland/ReleaseMP/OpenFlatland" prefix_auto="1" extension_auto="1" />
@@ -100,7 +112,15 @@
 					<Add library="opengl32" />
 					<Add library="winmm" />
 					<Add library="gdi32" />
+					<Add directory="build_release/libraries/SFML/lib" />
+					<Add directory="build_release/libraries/imgui-sfml" />
+					<Add directory="build_release/libraries/box2d/src" />
+					<Add directory="build_release/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 				</Linker>
+				<ExtraCommands>
+					<Add before="cmd /c if not exist &quot;$(PROJECT_DIR)build_release\CMakeCache.txt&quot; cmake -S &quot;$(PROJECT_DIR).&quot; -B &quot;$(PROJECT_DIR)build_release&quot; -G &quot;MinGW Makefiles&quot; -DCMAKE_BUILD_TYPE=Release" />
+					<Add before="cmd /c cmake --build &quot;$(PROJECT_DIR)build_release&quot; --target box2d lua sfml-graphics sfml-window sfml-system sfml-network sfml-main -j 8" />
+				</ExtraCommands>
 			</Target>
 			<Target title="Test CodeFrame">
 				<Option output="../bin/OpenFlatland/test/test_codeframe" prefix_auto="1" extension_auto="1" />
@@ -120,6 +140,10 @@
 					<Add directory="include" />
 				</Compiler>
 				<Linker>
+					<Add directory="build/libraries/SFML/lib" />
+					<Add directory="build/libraries/imgui-sfml" />
+					<Add directory="build/libraries/box2d/src" />
+					<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 				</Linker>
 			</Target>
 			<Target title="snn_inspect">
@@ -136,6 +160,10 @@
 				</Compiler>
 				<Linker>
 					<Add option="-s" />
+					<Add directory="build/libraries/SFML/lib" />
+					<Add directory="build/libraries/imgui-sfml" />
+					<Add directory="build/libraries/box2d/src" />
+					<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 				</Linker>
 			</Target>
 			<Target title="snn_core_tests">
@@ -150,6 +178,12 @@
 					<Add option="-std=gnu++17" />
 					<Add directory="libraries/snn-core/src" />
 				</Compiler>
+				<Linker>
+					<Add directory="build/libraries/SFML/lib" />
+					<Add directory="build/libraries/imgui-sfml" />
+					<Add directory="build/libraries/box2d/src" />
+					<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
+				</Linker>
 			</Target>
 			<Target title="snn_cuda">
 				<Option output="../bin/OpenFlatland/Release/snn_cuda" prefix_auto="1" extension_auto="1" />
@@ -202,10 +236,6 @@
 			<Add library="winmm" />
 			<Add library="Box2D" />
 			<Add library="lua" />
-			<Add directory="build/libraries/SFML/lib" />
-			<Add directory="build/libraries/imgui-sfml" />
-			<Add directory="build/libraries/box2d/src" />
-			<Add directory="build/libraries/codeframe-master/thirdparty/lua-5.3.5/src" />
 		</Linker>
 		<ExtraCommands>
 			<Add before="cmd /c &quot;$(PROJECT_DIR)UpdateGitInfo.bat&quot;" />
@@ -338,6 +368,16 @@
 			<Option target="ReleaseMP" />
 		</Unit>
 		<Unit filename="src/zone_shape.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/ranking_widget.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/ranking_widget.cpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
