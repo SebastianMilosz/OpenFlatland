@@ -1,4 +1,5 @@
 #include "gui_widgets_layer.hpp"
+#include "neural_population.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +27,7 @@ void GUIWidgetsLayer::SetMouseModeString( std::string mode )
     else if ( mode == "Add Line"   ) { m_MouseMode = MOUSE_MODE_ADD_LINE; }
     else if ( mode == "Edit World" ) { m_MouseMode = MOUSE_MODE_EDIT_WORLD; }
     else if ( mode == "Add Energy" ) { m_MouseMode = MOUSE_MODE_ADD_ENERGY; }
+    else if ( mode == "Add Zone" ) { m_MouseMode = MOUSE_MODE_ADD_ZONE; }
 }
 
 /*****************************************************************************/
@@ -43,6 +45,7 @@ std::string GUIWidgetsLayer::GetMouseModeString()
         case MOUSE_MODE_ADD_LINE:   return "Add Line";
         case MOUSE_MODE_EDIT_WORLD: return "Edit World";
         case MOUSE_MODE_ADD_ENERGY: return "Add Energy";
+        case MOUSE_MODE_ADD_ZONE: return "Add Zone";
         default: return "unknown";
     }
 }
@@ -80,6 +83,7 @@ GUIWidgetsLayer::GUIWidgetsLayer(sf::RenderWindow& window, ObjectNode& parent, c
     m_ConsoleWidgetOpen(true),
     m_PropertyEditorOpen(true),
     m_AnnViewerWidgetOpen(true),
+    m_GenomeWidgetOpen(true),
     m_VisionViewerWidgetOpen(true),
     m_InformationWidgetOpen(true),
     m_ToolboxOpen(true),
@@ -159,6 +163,7 @@ void GUIWidgetsLayer::DrawToolbox()
         ToolButton("Add Node"  , MOUSE_MODE_ADD_ENTITY, "Click to add a creature.");
         ToolButton("Add Line"  , MOUSE_MODE_ADD_LINE  , "Click the start point, then click the end point to add a wall.");
         ToolButton("Add Energy", MOUSE_MODE_ADD_ENERGY, "Click to place an energy source.");
+        ToolButton("Add Zone"  , MOUSE_MODE_ADD_ZONE  , "Click to place a level 1 zone square.\nEdit mode: drag its corners, Ctrl+click an edge adds a corner,\nDelete removes the selected corner (or the zone picked by its edge).\nLevel in the property editor.");
 
         ImGui::Separator();
 
@@ -173,6 +178,8 @@ void GUIWidgetsLayer::DrawToolbox()
 
         ImGui::Text("%.0f steps/s", m_StepsPerSecond);
         ImGui::Text("%.1fx real time", m_RealTimeFactor);
+
+        DrawBackendState();
 
         ImGui::Separator();
 
@@ -198,8 +205,64 @@ void GUIWidgetsLayer::DrawToolbox()
         {
             ImGui::TextUnformatted(m_ExportResult.c_str());
         }
+
+        ImGui::Separator();
+
+        if (ImGui::Button("World", ImVec2(90.0F, 0.0F)) && smart_ptr_isValid(m_WorldObject))
+        {
+            m_PropertyEditorWidget.SetObject(m_WorldObject);
+            m_PropertyEditorOpen = true;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("World settings in the property editor:\nscent, zones (food, hazards), debug probe");
+        }
     }
     ImGui::End();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Where the brains run, red when the CUDA library must be rebuilt
+ **
+******************************************************************************/
+void GUIWidgetsLayer::DrawBackendState()
+{
+    static const ImVec4 COLOR_GPU     ( 0.40F, 0.90F, 0.40F, 1.00F );
+    static const ImVec4 COLOR_CPU     ( 0.90F, 0.80F, 0.30F, 1.00F );
+    static const ImVec4 COLOR_OUTDATED( 1.00F, 0.35F, 0.35F, 1.00F );
+
+    const NeuralPopulation& population = NeuralPopulation::Instance();
+
+    switch (population.GetBackendState())
+    {
+        case NeuralPopulation::BackendState::GPU:
+            ImGui::TextColored(COLOR_GPU, "Brain: GPU");
+            break;
+        case NeuralPopulation::BackendState::CPU:
+            ImGui::TextColored(COLOR_CPU, "Brain: CPU");
+            break;
+        case NeuralPopulation::BackendState::CPU_OUTDATED:
+            ImGui::TextColored(COLOR_OUTDATED, "Brain: CPU");
+            ImGui::TextColored(COLOR_OUTDATED, "GPU DLL outdated");
+            break;
+        case NeuralPopulation::BackendState::NONE:
+        default:
+            ImGui::TextColored(COLOR_OUTDATED, "Brain: none");
+            break;
+    }
+
+    if (ImGui::IsItemHovered())
+    {
+        if (population.GetBackendState() == NeuralPopulation::BackendState::CPU_OUTDATED)
+        {
+            ImGui::SetTooltip("%s\nRebuild the snn_cuda target, then rebuild the application", population.GetBackendName());
+        }
+        else
+        {
+            ImGui::SetTooltip("%s", population.GetBackendName());
+        }
+    }
 }
 
 /*****************************************************************************/
@@ -295,6 +358,7 @@ void GUIWidgetsLayer::Draw()
             ImGui::Separator();
             if (ImGui::MenuItem("Edit World", NULL, (m_MouseMode == MOUSE_MODE_EDIT_WORLD ? true : false) )) { m_MouseMode = MOUSE_MODE_EDIT_WORLD; }
             if (ImGui::MenuItem("Add Energy", NULL, (m_MouseMode == MOUSE_MODE_ADD_ENERGY ? true : false) )) { m_MouseMode = MOUSE_MODE_ADD_ENERGY; }
+            if (ImGui::MenuItem("Add Zone", NULL, (m_MouseMode == MOUSE_MODE_ADD_ZONE ? true : false) )) { m_MouseMode = MOUSE_MODE_ADD_ZONE; }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit"))
@@ -312,6 +376,7 @@ void GUIWidgetsLayer::Draw()
             if (ImGui::MenuItem("Console", NULL, m_ConsoleWidgetOpen)) { if( m_ConsoleWidgetOpen ) m_ConsoleWidgetOpen = false; else m_ConsoleWidgetOpen = true; }
             if (ImGui::MenuItem("PropertyEditor", NULL, m_PropertyEditorOpen)) { if( m_PropertyEditorOpen ) m_PropertyEditorOpen = false; else m_PropertyEditorOpen = true; }
             if (ImGui::MenuItem("AnnViewer", NULL, m_AnnViewerWidgetOpen)) { if( m_AnnViewerWidgetOpen ) m_AnnViewerWidgetOpen = false; else m_AnnViewerWidgetOpen = true; }
+            if (ImGui::MenuItem("Genome", NULL, m_GenomeWidgetOpen)) { m_GenomeWidgetOpen = !m_GenomeWidgetOpen; }
             if (ImGui::MenuItem("Informations", NULL, m_InformationWidgetOpen)) { if( m_InformationWidgetOpen ) m_InformationWidgetOpen = false; else m_InformationWidgetOpen = true; }
             if (ImGui::MenuItem("Toolbox", NULL, m_ToolboxOpen)) { m_ToolboxOpen = !m_ToolboxOpen; }
             ImGui::EndMenu();
@@ -342,6 +407,11 @@ void GUIWidgetsLayer::Draw()
     if (m_AnnViewerWidgetOpen == true)
     {
         m_AnnViewerWidget.Draw("Ann Viewer", &m_AnnViewerWidgetOpen);
+    }
+
+    if (m_GenomeWidgetOpen == true)
+    {
+        m_GenomeWidget.Draw("Genome", &m_GenomeWidgetOpen);
     }
 
     if (m_VisionViewerWidgetOpen == true)

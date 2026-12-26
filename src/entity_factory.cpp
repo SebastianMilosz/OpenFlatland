@@ -71,12 +71,14 @@ void EntityFactory::UpdateLife()
                 entity->GetEngine().EnsureVectorInput( "../../../Scent.ScentVector" );
                 entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionVector" );
                 entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionSense" );
+                entity->GetEngine().EnsureVectorInput( "../../../Vision.DangerVector" ); // appended, learned inputs keep their positions
             }
         }
         else if ( energy.IsDepleted() == true )
         {
             LOGGER( LOG_INFO << "Creature " << entity->Identity().ObjectName() << " died: age " << (int)energy.GetAgeSteps()
-                             << " steps, meals " << (int)energy.GetMeals() << ", energy gained " << (int)energy.GetEnergyGained() );
+                             << " steps, meals " << (int)energy.GetMeals() << ", energy gained " << (int)energy.GetEnergyGained()
+                             << ", hazard damage " << (int)energy.GetDamageTaken() );
 
             // Position is read before the physics body is removed
             if ( (const b2Body*)nullptr != entity->GetDescriptor().Body )
@@ -262,6 +264,85 @@ smart_ptr<Entity> EntityFactory::CreateChild( Entity& parent, const Point2D<int>
 
 /*****************************************************************************/
 /**
+  * @brief Heritable values in mutation order. The ranges bound the mutation,
+  *        the genome panel shows a creature within them
+ **
+******************************************************************************/
+const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
+{
+    using M = Gene::Mutation;
+
+    static const std::vector<Gene> GENES =
+    {
+        // Brain: learning and neuron dynamics
+        { "Stdp rate"       , "Brain" , "Weight change per causal spike pair", 0.001F, 0.2F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().StdpRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().StdpRate = v; } },
+        { "Reward rate"     , "Brain" , "How strongly reward turns eligibility into weight", 0.0F, 2.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().RewardRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().RewardRate = v; } },
+        { "Target rate"     , "Brain" , "Firing rate the homeostasis holds every neuron at", 0.005F, 0.2F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().TargetRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().TargetRate = v; } },
+        { "Inhibitory gain" , "Brain" , "Strength of inhibitory synapses relative to excitatory", 0.5F, 10.0F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().InhibitoryGain; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().InhibitoryGain = v; } },
+        { "Leak"            , "Brain" , "Membrane leak per step", 0.005F, 0.5F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().Leak; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().Leak = v; } },
+        { "Threshold adapt" , "Brain" , "Threshold change per spike (homeostasis speed)", 0.005F, 0.5F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().ThresholdAdaptRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().ThresholdAdaptRate = v; } },
+        { "Refractory steps", "Brain" , "Steps a neuron rests after a spike (rounded)", 1.0F, 10.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().RefractorySteps; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().RefractorySteps = v; } },
+        { "Motor target"    , "Brain" , "Firing rate the motor neurons aim for (Motor rate full = full speed)", 0.005F, 0.5F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().OutputTargetRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().OutputTargetRate = v; } },
+        { "Motor adapt"     , "Brain" , "Threshold change per spike of the motor neurons, how fast a silent motor wakes up", 0.005F, 1.0F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().OutputThresholdAdaptRate; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().OutputThresholdAdaptRate = v; } },
+
+        // Senses: scent sensors and the vision field
+        { "Scent range"     , "Senses", "Distance [px] at which the scent falls to 37%", 30.0F, 400.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Scent().Range; },
+          [](Entity& e, const float v) { e.Scent().Range = v; } },
+        { "Scent distance"  , "Senses", "Sensor distance from the body center [px]", 5.0F, 60.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Scent().SensorDistance; },
+          [](Entity& e, const float v) { e.Scent().SensorDistance = v; } },
+        { "Scent angle"     , "Senses", "Sensor angle from the heading [deg]", 5.0F, 90.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Scent().SensorAngle; },
+          [](Entity& e, const float v) { e.Scent().SensorAngle = v; } },
+        { "Scent reward"    , "Senses", "Reward for a rising scent, 0 = only eating is rewarded", 0.0F, 100.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Scent().RewardGain; },
+          [](Entity& e, const float v) { e.Scent().RewardGain = v; } },
+        { "Pain gain"       , "Senses", "Pain (negative reward) per energy a hazard drains in one step, 0 = hazards teach nothing", 0.0F, 1.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Energy().PainGain; },
+          [](Entity& e, const float v) { e.Energy().PainGain = v; } },
+        { "Vision start"    , "Senses", "Left edge of the field of view [deg]", -180.0F, 170.0F, false, M::ANGLE,
+          [](Entity& e) { return (float)(int)e.Vision().RaysStartingAngle; },
+          [](Entity& e, const float v) { e.Vision().RaysStartingAngle = (int)std::lround( v ); } },
+        { "Vision end"      , "Senses", "Right edge of the field of view [deg]", -170.0F, 180.0F, false, M::ANGLE,
+          [](Entity& e) { return (float)(int)e.Vision().RaysEndingAngle; },
+          [](Entity& e, const float v) { e.Vision().RaysEndingAngle = (int)std::lround( v ); } },
+
+        // Body: movement
+        { "Max forward"     , "Body"  , "Forward speed at full motor rate [m/s]", 0.5F, 5.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Motion().MaxForward; },
+          [](Entity& e, const float v) { e.Motion().MaxForward = v; } },
+        { "Max rotation"    , "Body"  , "Rotation speed at full motor rate [deg/s]", 30.0F, 360.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Motion().MaxRotation; },
+          [](Entity& e, const float v) { e.Motion().MaxRotation = v; } },
+        { "Motor rate full" , "Body"  , "Motor neuron firing rate that means full speed", 0.03F, 0.5F, true, M::SCALE,
+          [](Entity& e) { return (float)e.Motion().MotorRateFull; },
+          [](Entity& e, const float v) { e.Motion().MotorRateFull = v; } }
+    };
+
+    return GENES;
+}
+
+/*****************************************************************************/
+/**
   * @brief Multiplicative mutation keeps the sign and scale, a small additive part
   *        lets values leave zero
  **
@@ -289,23 +370,14 @@ float EntityFactory::Mutate( const float value, const float minValue, const floa
 ******************************************************************************/
 void EntityFactory::MutateGenome( Entity& child, Entity& parent )
 {
-    SpikingNeuralNetwork& childNet  = child.GetEngine().GetNetwork();
-    SpikingNeuralNetwork& parentNet = parent.GetEngine().GetNetwork();
+    for ( const Gene& gene : Genes() )
+    {
+        if ( gene.mutation == Gene::Mutation::SCALE )
+        {
+            gene.set( child, Mutate( gene.get( parent ), gene.minValue, gene.maxValue ) );
+        }
+    }
 
-    childNet.StdpRate       = Mutate( (float)parentNet.StdpRate      , 0.001F, 0.2F  );
-    childNet.RewardRate     = Mutate( (float)parentNet.RewardRate    , 0.0F  , 2.0F  );
-    childNet.TargetRate     = Mutate( (float)parentNet.TargetRate    , 0.005F, 0.2F  );
-    childNet.InhibitoryGain = Mutate( (float)parentNet.InhibitoryGain, 0.5F  , 10.0F );
-    childNet.Leak           = Mutate( (float)parentNet.Leak          , 0.005F, 0.5F  );
-
-    child.Scent().Range          = Mutate( (float)parent.Scent().Range         , 30.0F, 400.0F );
-    child.Scent().SensorDistance = Mutate( (float)parent.Scent().SensorDistance, 5.0F , 60.0F  );
-    child.Scent().SensorAngle    = Mutate( (float)parent.Scent().SensorAngle   , 5.0F , 90.0F  );
-    child.Scent().RewardGain     = Mutate( (float)parent.Scent().RewardGain    , 0.0F , 100.0F );
-
-    child.Motion().MaxForward    = Mutate( (float)parent.Motion().MaxForward   , 0.5F , 5.0F   );
-    child.Motion().MaxRotation   = Mutate( (float)parent.Motion().MaxRotation  , 30.0F, 360.0F );
-    child.Motion().MotorRateFull = Mutate( (float)parent.Motion().MotorRateFull, 0.03F, 0.5F   );
     child.Motion().MoveCost      = (float)parent.Motion().MoveCost;
 
     // Environment settings of the creature are copied as they are

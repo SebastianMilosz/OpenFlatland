@@ -23,6 +23,7 @@ EnergyPoint::EnergyPoint( const std::string& name, const codeframe::Point2D<int>
     RegrowDelay( this, "RegrowDelay", 600                     , cPropertyInfo().Kind( KIND_NUMBER  ).Description("Steps a permanent source rests after eaten") ),
     m_eaten( false ),
     m_dormantSteps( 0 ),
+    m_foodFactor( 1.0F ),
     m_appliedPosition( position )
 {
     b2CircleShape* shape = new b2CircleShape();
@@ -157,7 +158,7 @@ void EnergyPoint::synchronize( b2Body& body )
 
         if ((EntityShell*)nullptr != shell)
         {
-            shell->Energy().AddEnergy( TakeEnergy() );
+            shell->Energy().AddEnergy( TakeEnergy() * m_foodFactor );
             break;
         }
     }

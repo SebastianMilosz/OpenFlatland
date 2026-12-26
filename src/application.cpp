@@ -29,7 +29,9 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_ConstElementsFactory("ConstElementsFactory", this),
     m_FontFactory("FontFactory", this),
     m_EnergyPointsFactory("EnergyPointsFactory", this),
-    m_EnvironmentEditor(m_ConstElementsFactory, m_EnergyPointsFactory),
+    m_Zones("Zones", &m_World),
+    m_Probe("Probe", &m_World),
+    m_EnvironmentEditor(m_ConstElementsFactory, m_EnergyPointsFactory, m_Zones),
     lineCreateState(0)
 {
     std::string applicationId  = "0.01";
@@ -58,6 +60,7 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::SetObject);
     m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::SetObject);
+    m_EntityFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetGenomeWidget(), &GenomeWidget::SetObject);
     m_ConstElementsFactory.signalElementAdd.connect(&m_World, &World::AddConst);
     m_ConstElementsFactory.signalElementDel.connect(&m_World, &World::DelConst);
     m_ConstElementsFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
@@ -65,8 +68,26 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EnergyPointsFactory.signalElementDel.connect(&m_World, &World::DelConst);
     m_EntityFactory.signalEntityDied.connect(&m_EnergyPointsFactory, &EnergyPointsFactory::SeedFromDeath);
     m_EnergyPointsFactory.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
+    m_Zones.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_Zones.signalElementDel.connect(&m_World, &World::DelConst);
+    m_Zones.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
+    m_Zones.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_EnergyPointsFactory.SetZones(&m_Zones);
+
+    // Removed objects (dead creatures, eaten energy, deleted lines) leave the views showing them
+    m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetAnnViewerWidget(), &AnnViewerWidget::OnObjectDisposed);
+    m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetVisionViewerWidget(), &VisionViewerWidget::OnObjectDisposed);
+    m_EntityFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetGenomeWidget(), &GenomeWidget::OnObjectDisposed);
+    m_ConstElementsFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_EnergyPointsFactory.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
 
     m_Widgets.GetInformationWidget().SetEntityFactory(m_EntityFactory);
+    m_Widgets.GetGenomeWidget().SetEntityFactory(m_EntityFactory);
+    m_Widgets.GetInformationWidget().SetZones(m_Zones);
+
+    // World settings (zones, probe) in the property editor, the object is not owned by the pointer
+    m_Widgets.SetWorldObject(smart_ptr<codeframe::ObjectNode>(&m_World, [](codeframe::ObjectNode*) {}));
 
     LOGGER( LOG_INFO << APPLICATION_NAME << " Initialized" );
 
@@ -87,6 +108,12 @@ Application::Application(std::string name, sf::RenderWindow& window) :
 
     this->Storage().LoadFromFile(m_cfgFilePath);
     this->PulseChanged(true);
+
+    m_Probe.Initialize(m_apiDir + std::string("/probe"));
+    if (m_Probe.GetStartSpeed() >= 0)
+    {
+        m_Widgets.SetSimulationSpeedIndex(m_Probe.GetStartSpeed());
+    }
 
     PERFORMANCE_LEAVE( PERFORMANCE_LOAD_XML_FILE );
 
@@ -118,22 +145,7 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
     if (event->is<sf::Event::Closed>())
     {
         LOGGER( LOG_INFO << "Application closed event" );
-
-        codeframe::ReferenceManager::LogUnresolvedReferences();
-
-        // Add fps note to performance log
-        std::string note  = std::string("FPS="  ) + m_Widgets.GetInformationWidget().FpsToString();
-                    note += std::string(", CNT=") + utilities::math::IntToStr(m_EntityFactory.Count());
-                    note += std::string(", SPS=") + utilities::math::IntToStr((int)m_lastStepsPerSecond);
-        PerformanceLogger::GetInstance().AddNote(note);
-
-        PERFORMANCE_ENTER( PERFORMANCE_SAVE_XML_FILE );
-        m_EntityFactory.SaveBrains();
-        this->Storage().SaveToFile(m_cfgFilePath);
-        PERFORMANCE_LEAVE( PERFORMANCE_SAVE_XML_FILE );
-
-        PERFORMANCE_SAVE( m_perFilePath );
-        m_Window.close();
+        Shutdown();
     }
 
     // catch the resize events
@@ -177,7 +189,8 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
 
                     // Pick radius of 8 screen pixels, independent of the zoom
                     const float pixelToWorld = m_Window.getView().getSize().x / (float)m_Window.getSize().x;
-                    m_EnvironmentEditor.MouseDown(worldPos, 8.0F * pixelToWorld);
+                    const bool control = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl);
+                    m_EnvironmentEditor.MouseDown(worldPos, 8.0F * pixelToWorld, control);
                 }
             }
             else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_SEL_ENTITY)
@@ -194,6 +207,11 @@ void Application::ProcesseEvents(const std::optional<sf::Event>& event)
             else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ENERGY)
             {
                 (void)m_EnergyPointsFactory.CreatePoint(codeframe::Point2D<int>(worldPos));
+            }
+            else if (m_Widgets.GetMouseModeId() == GUIWidgetsLayer::MOUSE_MODE_ADD_ZONE)
+            {
+                // Level 1 square, shaped afterwards in the edit mode
+                (void)m_Zones.CreateShape(worldPos, 1);
             }
         }
     }
@@ -335,8 +353,41 @@ void Application::SimulationStep()
     m_World.synchronize();
 
     // Eaten points and dead creatures are removed outside of the Box2D step
+    m_Zones.Update(m_EntityFactory);
     m_EnergyPointsFactory.Update();
     m_EntityFactory.UpdateLife();
+
+    m_Probe.OnStep(m_EntityFactory, m_EnergyPointsFactory, m_Zones);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Saves the configuration and brains, closes the window. Window close
+  *        and the step limit of an unattended probe run
+ **
+******************************************************************************/
+void Application::Shutdown()
+{
+    if (m_Window.isOpen() == false)
+    {
+        return;
+    }
+
+    codeframe::ReferenceManager::LogUnresolvedReferences();
+
+    // Add fps note to performance log
+    std::string note  = std::string("FPS="  ) + m_Widgets.GetInformationWidget().FpsToString();
+                note += std::string(", CNT=") + utilities::math::IntToStr(m_EntityFactory.Count());
+                note += std::string(", SPS=") + utilities::math::IntToStr((int)m_lastStepsPerSecond);
+    PerformanceLogger::GetInstance().AddNote(note);
+
+    PERFORMANCE_ENTER( PERFORMANCE_SAVE_XML_FILE );
+    m_EntityFactory.SaveBrains();
+    this->Storage().SaveToFile(m_cfgFilePath);
+    PERFORMANCE_LEAVE( PERFORMANCE_SAVE_XML_FILE );
+
+    PERFORMANCE_SAVE( m_perFilePath );
+    m_Window.close();
 }
 
 /*****************************************************************************/
@@ -346,6 +397,14 @@ void Application::SimulationStep()
 ******************************************************************************/
 void Application::ProcesseLogic()
 {
+    // Unattended probe run finished
+    if (m_Probe.WantsQuit() == true)
+    {
+        LOGGER( LOG_INFO << "Probe step limit reached at step " << std::to_string(m_Probe.GetStep()) );
+        Shutdown();
+        return;
+    }
+
     ProcesseExport();
 
     // get the current mouse position in the window
@@ -396,7 +455,7 @@ void Application::ProcesseLogic()
     {
         m_stepAccumulator += frameSeconds * (float)speed;
 
-        while ((m_stepAccumulator >= STEP_TIME) && (budgetClock.getElapsedTime() < FRAME_STEP_BUDGET))
+        while ((m_stepAccumulator >= STEP_TIME) && (budgetClock.getElapsedTime() < FRAME_STEP_BUDGET) && (m_Probe.WantsQuit() == false))
         {
             SimulationStep();
             m_stepAccumulator -= STEP_TIME;
@@ -415,7 +474,7 @@ void Application::ProcesseLogic()
         {
             SimulationStep();
             steps++;
-        } while (budgetClock.getElapsedTime() < FRAME_STEP_BUDGET);
+        } while ((budgetClock.getElapsedTime() < FRAME_STEP_BUDGET) && (m_Probe.WantsQuit() == false));
     }
     else
     {
@@ -445,6 +504,8 @@ void Application::ProcesseLogic()
     }
     m_EnvironmentEditor.Update();
 
+    m_Zones.Refresh(); // zone edits show also while paused
+    m_Window.draw(m_Zones);
     m_World.draw(m_Window, sf::RenderStates::Default);
     m_Window.draw(m_EnvironmentEditor);
 
@@ -463,6 +524,8 @@ void Application::ProcesseLogic()
     }
 
     m_Widgets.Draw();
+
+    m_Probe.OnFrame(m_Window);
 
     m_Window.display();
 

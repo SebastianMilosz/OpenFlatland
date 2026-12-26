@@ -16,6 +16,7 @@ class EntityEnergy : public PhysicsBody
         codeframe::Property<float> Energy;
         codeframe::Property<float> Metabolism;
         codeframe::Property<float> FullEnergy;
+        codeframe::Property<float> PainGain;
         codeframe::Property< thrust::host_vector<float> > EnergyVector;
 
         const thrust::host_vector<float>& GetConstEnergyVector() const;
@@ -34,9 +35,13 @@ class EntityEnergy : public PhysicsBody
         // Eating, counted for the life statistics
         void AddEnergy(const float energy);
 
+        // Hazard damage, not a meal
+        void Drain(const float energy);
+
         uint32_t GetAgeSteps()     const { return m_ageSteps; }
         uint32_t GetMeals()        const { return m_meals; }
         float    GetEnergyGained() const { return m_energyGained; }
+        float    GetDamageTaken()  const { return m_damageTaken; }
 
     private:
         thrust::host_vector<float> m_energyDataVector;
@@ -44,6 +49,7 @@ class EntityEnergy : public PhysicsBody
         uint32_t                   m_ageSteps;
         uint32_t                   m_meals;
         float                      m_energyGained;
+        float                      m_damageTaken;
 };
 
 #endif // ENTITY_ENERGY_HPP_INCLUDED

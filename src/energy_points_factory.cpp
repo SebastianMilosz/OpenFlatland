@@ -1,4 +1,5 @@
 #include "energy_points_factory.hpp"
+#include "environment_zones.hpp"
 
 #include <utilities/LoggerUtilities.h>
 
@@ -87,6 +88,26 @@ void EnergyPointsFactory::Update()
 {
     RemoveEaten();
     Spawn();
+    UpdateFoodFactors();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Meal value of every source from its zone, follows moved sources
+ **
+******************************************************************************/
+void EnergyPointsFactory::UpdateFoodFactors()
+{
+    for (unsigned int n = 0U; n < Count(); n++)
+    {
+        smart_ptr<EnergyPoint> point = smart_dynamic_pointer_cast<EnergyPoint>( Get( n ) );
+
+        if (smart_ptr_isValid( point ))
+        {
+            const Point2D<int>& position = point->Position.GetConstValue();
+            point->SetFoodFactor( ((const EnvironmentZones*)nullptr != m_zones) ? m_zones->FoodFactor( (float)position.X(), (float)position.Y() ) : 1.0F );
+        }
+    }
 }
 
 /*****************************************************************************/
@@ -143,6 +164,16 @@ void EnergyPointsFactory::Spawn()
 
     if (chance(m_generator) >= (float)SpawnChance)
     {
+        return;
+    }
+
+    // Zones on: anywhere inside the zone shapes, larger zones get more sources
+    Point2D<int> inZone;
+
+    if (((const EnvironmentZones*)nullptr != m_zones) && (m_zones->Enabled.GetConstValue() == true) &&
+        m_zones->RandomPointInside( m_generator, inZone ))
+    {
+        (void)CreatePoint( inZone, false );
         return;
     }
 

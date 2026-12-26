@@ -11,6 +11,9 @@
 #include <imgui_internal.h> // Currently imgui dosn't have disable/enable control feature
 #include <MathUtilities.h>
 
+#include <algorithm>
+#include <vector>
+
 namespace ImGui
 {
     enum ImGuiTristateFlags
@@ -326,6 +329,19 @@ void PropertyEditorWidget::Clear()
 void PropertyEditorWidget::SetObject( smart_ptr<ObjectNode> obj )
 {
     m_obj = obj;
+}
+
+/*****************************************************************************/
+/**
+  * @brief A removed object is shown no more, other objects stay
+ **
+******************************************************************************/
+void PropertyEditorWidget::OnObjectDisposed( smart_ptr<ObjectNode> obj )
+{
+    if ( smart_ptr_getRaw( m_obj ) == smart_ptr_getRaw( obj ) )
+    {
+        m_obj = smart_ptr<ObjectNode>( nullptr );
+    }
 }
 
 /*****************************************************************************/
@@ -660,15 +676,13 @@ void PropertyEditorWidget::ShowRawProperty( codeframe::PropertyBase* prop )
             }
             case codeframe::KIND_TEXT:
             {
-                char newText[32];
-                memset(newText, 0, 32);
-                std::string textValue = static_cast<std::string>(*prop);
-                strncpy(newText, textValue.c_str(), textValue.length());
-                ImGui::InputText("##value", newText, IM_ARRAYSIZE(newText));
-                std::string editedText = std::string( newText );
-                if ( textValue != editedText )
+                // Room for the whole text plus typing, written back only when edited
+                const std::string textValue = static_cast<std::string>(*prop);
+                std::vector<char> newText( textValue.length() + 256U, '\0' );
+                std::copy( textValue.begin(), textValue.end(), newText.begin() );
+                if ( ImGui::InputText("##value", newText.data(), newText.size()) )
                 {
-                    (*prop) = editedText;
+                    (*prop) = std::string( newText.data() );
                 }
                 break;
             }

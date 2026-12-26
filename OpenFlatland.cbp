@@ -187,6 +187,7 @@
 			<Add directory="libraries/codeframe-master/thirdparty/plf_nanotimer-master" />
 			<Add directory="libraries/thrust" />
 			<Add directory="libraries/snn-core/include" />
+			<Add directory="build/generated" />
 		</Compiler>
 		<Linker>
 			<Add option="-fopenmp" />
@@ -208,9 +209,15 @@
 		</Linker>
 		<ExtraCommands>
 			<Add before="cmd /c &quot;$(PROJECT_DIR)UpdateGitInfo.bat&quot;" />
+			<Add before="cmd /c cmake -DOUT=&quot;$(PROJECT_DIR)build\generated&quot; -P &quot;$(PROJECT_DIR)libraries\snn-core\cmake\snn_fingerprint.cmake&quot;" />
 			<Add after="cmd /c if exist build\snn_cuda.dll copy /y build\snn_cuda.dll &quot;$(TARGET_OUTPUT_DIR)&quot;" />
 		</ExtraCommands>
 		<Unit filename="include/ann_viewer_widget.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/genome_widget.hpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
@@ -291,6 +298,46 @@
 			<Option target="ReleaseMP" />
 		</Unit>
 		<Unit filename="include/energy_point.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/environment_zones.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/hazard.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/simulation_probe.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/environment_zones.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/hazard.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/simulation_probe.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="include/zone_shape.hpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/zone_shape.cpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
@@ -1027,6 +1074,9 @@
 			<Option target="Release" />
 			<Option target="ReleaseMP" />
 		</Unit>
+		<Unit filename="libraries/snn-core/cmake/snn_fingerprint.cmake">
+			<Option target="snn_cuda" />
+		</Unit>
 		<Unit filename="libraries/snn-core/cuda/build_cuda.bat">
 			<Option target="snn_cuda" />
 		</Unit>
@@ -1111,6 +1161,11 @@
 			<Option target="ReleaseMP" />
 		</Unit>
 		<Unit filename="src/ann_viewer_widget.cpp">
+			<Option target="Debug" />
+			<Option target="Release" />
+			<Option target="ReleaseMP" />
+		</Unit>
+		<Unit filename="src/genome_widget.cpp">
 			<Option target="Debug" />
 			<Option target="Release" />
 			<Option target="ReleaseMP" />

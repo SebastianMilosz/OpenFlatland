@@ -8,6 +8,7 @@
 #include <serializable_object.hpp>
 
 #include "entity_factory.hpp"
+#include "environment_zones.hpp"
 
 class InformationWidget : public sigslot::has_slots<>
 {
@@ -23,10 +24,12 @@ class InformationWidget : public sigslot::has_slots<>
         void Draw(const char* title, bool* p_open = NULL);
 
         void SetEntityFactory( const EntityFactory& factory );
+        void SetZones( const EnvironmentZones& zones ) { m_Zones = &zones; }
 
     private:
         sf::RenderWindow& m_window;
         const EntityFactory* m_EntityFactory;
+        const EnvironmentZones* m_Zones = nullptr;
 
         int m_curFps;
         int m_minFps;

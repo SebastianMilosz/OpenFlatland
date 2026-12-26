@@ -66,6 +66,19 @@ void InformationWidget::Draw( const char* title, bool* p_open )
         ImGui::Text( "Entity Cnt: %d", m_EntityFactory->Count() );
     }
 
+    // Creatures per zone, the gradient the population climbs
+    if ( (nullptr != m_Zones) && ((bool)m_Zones->Enabled == true) )
+    {
+        std::string counts;
+        for ( const uint32_t count : m_Zones->GetCreatureCounts() )
+        {
+            counts += (counts.empty() ? "" : " | ") + std::to_string( count );
+        }
+        ImGui::Text( "Creatures per zone: %s", counts.c_str() );
+        ImGui::Text( "Hazards: %u", m_Zones->GetHazardCount() );
+        ImGui::Text( "Zone at mouse: %u", m_Zones->ZoneOf( worldPos.x, worldPos.y ) );
+    }
+
     ImGui::Text( "World Coordinates: (%3.2f, %3.2f)", worldPos.x, worldPos.y );
 
     ImGui::Text( "Box2d Coordinates: (%3.2f, %3.2f)", worldPos.x/PhysicsBody::sDescriptor::PIXELS_IN_METER, worldPos.y/PhysicsBody::sDescriptor::PIXELS_IN_METER );

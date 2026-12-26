@@ -25,6 +25,7 @@ set(OpenFlatland_AppSRC
     src/application.cpp
     src/ann_viewer_widget.cpp
     src/entity_vision_viewer_widget.cpp
+    src/genome_widget.cpp
     src/colorize_circle_shape.cpp
     src/colorize_ray_data.cpp
     src/console_widget.cpp
@@ -44,6 +45,10 @@ set(OpenFlatland_AppSRC
     src/energy_point.cpp
     src/energy_points_factory.cpp
     src/environment_editor.cpp
+    src/environment_zones.cpp
+    src/hazard.cpp
+    src/zone_shape.cpp
+    src/simulation_probe.cpp
     src/entity_energy.cpp
     src/entity_scent.cpp
     src/entity_vision.cpp

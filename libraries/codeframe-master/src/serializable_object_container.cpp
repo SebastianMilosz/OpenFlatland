@@ -163,7 +163,12 @@ bool ObjectContainer::DisposeByBuildType( const eBuildType buildType, const cIgn
             sptr->Selection().DisconectFromContainer();
             sptr->Unbound();
 
-            signalContainerSelectionChanged.Emit( sptr );
+            if ( smart_ptr_getRaw( m_selected ) == static_cast<ObjectNode*>( smart_ptr_getRaw( sptr ) ) )
+            {
+                m_selected = smart_ptr<ObjectNode>( nullptr );
+            }
+
+            signalContainerObjectDisposed.Emit( sptr );
 
             it = m_containerVector.erase(it);
         }
@@ -194,7 +199,12 @@ bool ObjectContainer::Dispose( smart_ptr<ObjectNode> obj )
                 sptr->Selection().DisconectFromContainer();
                 sptr->Unbound();
 
-                signalContainerSelectionChanged.Emit( sptr );
+                if ( smart_ptr_getRaw( m_selected ) == static_cast<ObjectNode*>( smart_ptr_getRaw( sptr ) ) )
+                {
+                    m_selected = smart_ptr<ObjectNode>( nullptr );
+                }
+
+                signalContainerObjectDisposed.Emit( sptr );
 
                 it = m_containerVector.erase(it);
 

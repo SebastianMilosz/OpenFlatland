@@ -1,6 +1,9 @@
 #include "entity_vision.hpp"
 #include "physics_body.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace codeframe;
 
 /*****************************************************************************/
@@ -15,7 +18,8 @@ EntityVision::EntityVision( codeframe::ObjectNode* parent ) :
     RaysSize         ( this, "RaysSize"         , 100U                  , cPropertyInfo().Kind(KIND_NUMBER).Description("RaysSize") ),
     RaysStartingAngle( this, "RaysStartingAngle", -45                   , cPropertyInfo().Kind(KIND_NUMBER).Description("RaysStartingAngle"), nullptr, std::bind(&EntityVision::SetRaysStartingAngle, this, std::placeholders::_1) ),
     RaysEndingAngle  ( this, "RaysEndingAngle"  ,  45                   , cPropertyInfo().Kind(KIND_NUMBER).Description("RaysEndingAngle"), nullptr, std::bind(&EntityVision::SetRaysEndingAngle, this, std::placeholders::_1) ),
-    VisionVector     ( this, "VisionVector"     , thrust::host_vector<RayData>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_RAY_DATA).Description("VisionVector"), std::bind(&EntityVision::GetConstVisionVector, this), nullptr, std::bind(&EntityVision::GetVisionVector, this) )
+    VisionVector     ( this, "VisionVector"     , thrust::host_vector<RayData>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_RAY_DATA).Description("VisionVector"), std::bind(&EntityVision::GetConstVisionVector, this), nullptr, std::bind(&EntityVision::GetVisionVector, this) ),
+    DangerVector     ( this, "DangerVector"     , thrust::host_vector<float>()  , cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Danger seen by every ray, 0..1"), std::bind(&EntityVision::GetConstDangerVector, this), nullptr, std::bind(&EntityVision::GetDangerVector, this) )
 {
 }
 
@@ -31,7 +35,8 @@ EntityVision::EntityVision( const EntityVision& other ) :
     RaysSize( other.RaysSize ),
     RaysStartingAngle( other.RaysStartingAngle ),
     RaysEndingAngle( other.RaysEndingAngle ),
-    VisionVector( other.VisionVector )
+    VisionVector( other.VisionVector ),
+    DangerVector( other.DangerVector )
 {
 }
 
@@ -105,6 +110,7 @@ void EntityVision::StartFrame()
 {
     m_visionVector.clear();
     m_visionDataVector.clear();
+    m_dangerDataVector.clear();
 }
 
 /*****************************************************************************/
@@ -116,6 +122,7 @@ void EntityVision::AddRay(EntityVision::Ray ray)
 {
     m_visionVector.emplace_back( ray );
     m_visionDataVector.push_back( RayData( (ray.P2-ray.P1).Length(), ray.Fixture ) );
+    m_dangerDataVector.push_back( DangerSignal( ray.Fixture ) );
 }
 
 /*****************************************************************************/
@@ -203,4 +210,19 @@ void EntityVision::SetRaysStartingAngle(const int value)
 ******************************************************************************/
 void EntityVision::SetRaysEndingAngle(const int value)
 {
+}
+
+/*****************************************************************************/
+/**
+  * @brief Red over green and blue: a hazard gives 1, walls (white), food
+  *        (green), creatures (blue) and a miss give 0
+ **
+******************************************************************************/
+float EntityVision::DangerSignal(const uint32_t fixture)
+{
+    const float red   = (float)((fixture >> 24U) & 0xFFU);
+    const float green = (float)((fixture >> 16U) & 0xFFU);
+    const float blue  = (float)((fixture >>  8U) & 0xFFU);
+
+    return std::clamp((red - std::fmax(green, blue)) / 255.0F, 0.0F, 1.0F);
 }

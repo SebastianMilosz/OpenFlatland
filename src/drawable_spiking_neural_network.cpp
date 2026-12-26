@@ -84,12 +84,17 @@ void DrawableSpikingNeuralNetwork::Select(int32_t nodeId)
 
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Leaving the canvas (NO_NODE) also ends the slot focus
  **
 ******************************************************************************/
 void DrawableSpikingNeuralNetwork::OnHover(int32_t nodeId)
 {
     m_hovered = IsValidNode(nodeId) ? nodeId : NO_NODE;
+
+    if (m_hovered == NO_NODE)
+    {
+        m_focus = Focus();
+    }
 }
 
 /*****************************************************************************/
@@ -163,20 +168,19 @@ DrawableSpikingNeuralNetwork::ViewTransform DrawableSpikingNeuralNetwork::GetVie
         return view;
     }
 
-    const float extentX = maxPos.x - minPos.x;
-    const float extentY = maxPos.y - minPos.y;
+    // One neighbour distance (1.0) more than the node extent, the heat map
+    // cells around the outer nodes fill the area exactly
+    const float extentX = maxPos.x - minPos.x + 1.0f;
+    const float extentY = maxPos.y - minPos.y + 1.0f;
 
     // Uniform scale so on-screen distances stay proportional to model distances
-    float scale = std::numeric_limits<float>::max();
-    if (extentX > 0.0f) { scale = std::min(scale, areaWidth  / extentX); }
-    if (extentY > 0.0f) { scale = std::min(scale, areaHeight / extentY); }
-    if (scale == std::numeric_limits<float>::max()) { scale = 1.0f; } // single node
+    const float scale = std::min(areaWidth / extentX, areaHeight / extentY);
 
     // Center the node cloud inside the area
     view.scale        = scale;
     view.modelMin     = minPos;
-    view.screenOrigin = {VIEW_MARGIN + (areaWidth  - extentX * scale) * 0.5f,
-                         areaTop     + (areaHeight - extentY * scale) * 0.5f};
+    view.screenOrigin = {VIEW_MARGIN + (areaWidth  - extentX * scale) * 0.5f + scale * 0.5f,
+                         areaTop     + (areaHeight - extentY * scale) * 0.5f + scale * 0.5f};
     view.valid        = true;
 
     return view;
@@ -200,8 +204,11 @@ sf::Vector2f DrawableSpikingNeuralNetwork::ToScreen(const ViewTransform& view, c
 ******************************************************************************/
 int32_t DrawableSpikingNeuralNetwork::PickNode(const ViewTransform& view, const sf::Vector2f& screenPos) const
 {
+    // Inside the cell of a node, at least PICK_RADIUS for small cells
+    const float radius = std::max(CellSize(view) * 0.71f, PICK_RADIUS);
+
     int32_t bestNode = NO_NODE;
-    float   bestDist2 = PICK_RADIUS * PICK_RADIUS;
+    float   bestDist2 = radius * radius;
 
     const uint32_t nodeCount = GetNodeCount();
     for (uint32_t n = 0U; n < nodeCount; n++)
@@ -227,6 +234,15 @@ int32_t DrawableSpikingNeuralNetwork::PickNode(const ViewTransform& view, const 
 ******************************************************************************/
 void DrawableSpikingNeuralNetwork::OnHoverPixels(float pixelX, float pixelY, float width, float height)
 {
+    // Input and output bars first, a slot or a group shows its reach
+    m_focus = PickSlot(pixelX, pixelY, width, height);
+
+    if (m_focus.side != FocusSide::NONE)
+    {
+        m_hovered = NO_NODE;
+        return;
+    }
+
     const ViewTransform view = GetView(width, height);
 
     if (view.valid == false)
@@ -235,7 +251,7 @@ void DrawableSpikingNeuralNetwork::OnHoverPixels(float pixelX, float pixelY, flo
         return;
     }
 
-    OnHover(PickNode(view, {pixelX, pixelY}));
+    m_hovered = PickNode(view, {pixelX, pixelY});
 }
 
 /*****************************************************************************/
@@ -268,50 +284,59 @@ void DrawableSpikingNeuralNetwork::draw( sf::RenderTarget& target, sf::RenderSta
         return;
     }
 
-    DrawConnections(target, states, view, inputLayouts);
-
     const uint32_t     nodeCount = GetNodeCount();
-    const sf::Vector2f halfBox(NODE_BOX_SIZE * 0.5f, NODE_BOX_SIZE * 0.5f);
+    const float        cellSize  = CellSize(view);
+    const sf::Vector2f halfBox(cellSize * 0.5f, cellSize * 0.5f);
 
-    // Nodes, fill is the firing rate over the spike history
-    sf::VertexArray nodeBoxes(sf::PrimitiveType::Triangles);
-    sf::VertexArray nodeOutlines(sf::PrimitiveType::Lines);
+    // Heat map: the reach of a hovered input or output slot, otherwise the chosen map.
+    // The opposite bar marks the slots the hovered one is connected with
+    const std::vector<Link> links = CollectLinks();
+    std::vector<sf::Color>  colors;
 
-    for (uint32_t node = 0U; node < nodeCount; node++)
+    if (m_focus.side == FocusSide::NONE)
     {
-        const sf::Vector2f center = ToScreen(view, NodePosition(node));
-        const sf::Vector2f corner = center - halfBox;
+        colors = HeatColors(links);
+    }
+    else
+    {
+        std::vector<float> oppositeReach;
+        std::vector<float> reach;
 
-        appendQuad(nodeBoxes, corner, {NODE_BOX_SIZE, NODE_BOX_SIZE}, HeatColor(FiringRate(node) / FIRING_RATE_FULL));
-
-        // Inhibitory neurons are outlined blue
-        if (IsInhibitory(node, m_CurrentSize.X()))
+        if (m_focus.side == FocusSide::INPUT)
         {
-            const sf::Color blue(80, 140, 255);
-            const sf::Vector2f c[4] = { corner, corner + sf::Vector2f(NODE_BOX_SIZE, 0.0f),
-                                        corner + sf::Vector2f(NODE_BOX_SIZE, NODE_BOX_SIZE), corner + sf::Vector2f(0.0f, NODE_BOX_SIZE) };
-            for (uint32_t k = 0U; k < 4U; k++)
-            {
-                nodeOutlines.append({c[k], blue});
-                nodeOutlines.append({c[(k + 1U) % 4U], blue});
-            }
+            reach = ForwardReach(links, m_focus, oppositeReach);
+            DrawReachMarks(target, states, outputLayouts, oppositeReach, height - LABEL_HEIGHT - SLOT_HEIGHT);
+        }
+        else
+        {
+            reach = BackwardReach(links, m_focus.start, m_focus.count, oppositeReach);
+            DrawReachMarks(target, states, inputLayouts, oppositeReach, LABEL_HEIGHT);
+        }
+
+        const float maxReach = reach.empty() ? 0.0f : *std::max_element(reach.begin(), reach.end());
+
+        for (const float value : reach)
+        {
+            colors.push_back(HeatColor(ReachShade(value, maxReach)));
         }
     }
 
-    target.draw(nodeBoxes, states);
-    target.draw(nodeOutlines, states);
+    DrawHeatMap(target, states, view, colors);
+    DrawConnections(target, states, view, inputLayouts);
 
     // Output neurons are the last ones of the pool, connected to their output slot
     sf::RectangleShape overlay;
-    overlay.setSize({NODE_BOX_SIZE, NODE_BOX_SIZE});
+    overlay.setSize({cellSize, cellSize});
     overlay.setFillColor(sf::Color::Transparent);
 
     sf::Text label(FontFactory::GetFont(), "", 10U);
     sf::VertexArray outputLines(sf::PrimitiveType::Lines);
 
+    const bool outputColors = (m_focus.side == FocusSide::NONE) && (m_heatMap == MAP_OUTPUT_REACH);
+
     for (const SegmentLayout& layout : outputLayouts)
     {
-        const sf::Color color = SegmentColor(layout.segment.name);
+        const float slotWidth = (layout.segment.count > 0U) ? (layout.width / layout.segment.count) : 0.0f;
 
         for (uint32_t pos = 0U; pos < layout.segment.count; pos++)
         {
@@ -320,6 +345,16 @@ void DrawableSpikingNeuralNetwork::draw( sf::RenderTarget& target, sf::RenderSta
             if (outIndex >= nodeCount)
             {
                 continue;
+            }
+
+            // Output reach map: every output has its own colour, shown on its slot too
+            const sf::Color color = outputColors ? OutputColor(outIndex) : SegmentColor(layout.segment.name);
+
+            if (outputColors)
+            {
+                sf::VertexArray mark(sf::PrimitiveType::Triangles);
+                appendQuad(mark, {layout.x + pos * slotWidth, height - LABEL_HEIGHT - SLOT_HEIGHT}, {slotWidth, 3.0f}, color);
+                target.draw(mark, states);
             }
 
             const uint32_t     node   = nodeCount - 1U - outIndex;
@@ -336,7 +371,7 @@ void DrawableSpikingNeuralNetwork::draw( sf::RenderTarget& target, sf::RenderSta
 
             label.setString(SlotLabel(layout.segment, pos));
             label.setFillColor(color);
-            label.setPosition(center + sf::Vector2f(NODE_BOX_SIZE * 0.5f + 2.0f, -NODE_BOX_SIZE));
+            label.setPosition(center + sf::Vector2f(cellSize * 0.5f + 2.0f, -cellSize * 0.5f - 6.0f));
             target.draw(label, states);
         }
     }
@@ -682,6 +717,526 @@ void DrawableSpikingNeuralNetwork::SetConnectionView(const int view)
 
 /*****************************************************************************/
 /**
+  * @brief
+ **
+******************************************************************************/
+void DrawableSpikingNeuralNetwork::SetHeatMap(const int map)
+{
+    m_heatMap = std::clamp(map, 0, MAP_CNT - 1);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Synapse steps followed for the input and output reach
+ **
+******************************************************************************/
+void DrawableSpikingNeuralNetwork::SetReachSteps(const int steps)
+{
+    m_reachSteps = static_cast<uint32_t>(std::clamp(steps, 1, static_cast<int>(REACH_STEPS_MAX)));
+}
+
+/*****************************************************************************/
+/**
+  * @brief Name and value of the hovered slot or group, empty without focus
+ **
+******************************************************************************/
+std::string DrawableSpikingNeuralNetwork::GetFocusLabel() const
+{
+    return m_focus.label;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Distinct colours for the outputs in the output reach map, the
+  *        three motors are red (L), green (R) and blue (F)
+ **
+******************************************************************************/
+sf::Color DrawableSpikingNeuralNetwork::OutputColor(const uint32_t index)
+{
+    static const sf::Color PALETTE[] =
+    {
+        sf::Color(255,  70,  70), sf::Color( 70, 230,  90), sf::Color( 80, 140, 255),
+        sf::Color(255, 220,  60), sf::Color(230,  80, 230), sf::Color( 60, 220, 220)
+    };
+
+    return PALETTE[index % (sizeof(PALETTE) / sizeof(PALETTE[0]))];
+}
+
+/*****************************************************************************/
+/**
+  * @brief Side of the square drawn for one node: one neighbour distance
+ **
+******************************************************************************/
+float DrawableSpikingNeuralNetwork::CellSize(const ViewTransform& view) const
+{
+    return std::max(view.scale, 2.0f);
+}
+
+/*****************************************************************************/
+/**
+  * @brief All used synapses with a positive weight, decoded once per frame
+ **
+******************************************************************************/
+std::vector<DrawableSpikingNeuralNetwork::Link> DrawableSpikingNeuralNetwork::CollectLinks() const
+{
+    std::vector<Link> links;
+
+    const uint32_t synapseSize = GetSynapseSize();
+    const uint32_t nodeCount   = GetNodeCount();
+
+    links.reserve(static_cast<std::size_t>(nodeCount) * synapseSize);
+
+    for (uint32_t node = 0U; node < nodeCount; node++)
+    {
+        for (uint32_t n = 0U; n < synapseSize; n++)
+        {
+            const uint32_t idx = node * synapseSize + n;
+
+            if ((idx >= m_Synapse.Link.size()) || (idx >= m_Synapse.Weight.size()))
+            {
+                break;
+            }
+
+            const float link   = m_Synapse.Link[idx];
+            const float weight = m_Synapse.Weight[idx];
+
+            if (link == 0.0f)
+            {
+                break; // rows are packed, the rest is empty
+            }
+            if (weight <= 0.0f)
+            {
+                continue;
+            }
+
+            if (link > 0.0f)
+            {
+                const uint32_t source = static_cast<uint32_t>(link);
+
+                if (source < nodeCount)
+                {
+                    links.push_back({node, source, false, weight});
+                }
+            }
+            else
+            {
+                links.push_back({node, static_cast<uint32_t>(std::fabs(link)), true, weight});
+            }
+        }
+    }
+
+    return links;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Colour of every node for the chosen map
+ **
+******************************************************************************/
+std::vector<sf::Color> DrawableSpikingNeuralNetwork::HeatColors(const std::vector<Link>& links) const
+{
+    const uint32_t     nodeCount = GetNodeCount();
+    std::vector<float> values(nodeCount, 0.0f);
+    std::vector<sf::Color> colors(nodeCount, sf::Color::Black);
+
+    switch (m_heatMap)
+    {
+        case MAP_POTENTIAL:
+        {
+            for (uint32_t node = 0U; node < nodeCount; node++)
+            {
+                const float level     = (node < m_IntegrateLevel.size())     ? m_IntegrateLevel[node]     : 0.0f;
+                const float threshold = (node < m_IntegrateThreshold.size()) ? m_IntegrateThreshold[node] : 0.0f;
+
+                colors[node] = HeatColor((threshold > 0.0f) ? (level / threshold) : 0.0f);
+            }
+            return colors;
+        }
+        case MAP_THRESHOLD:
+        {
+            float minValue = std::numeric_limits<float>::max();
+            float maxValue = std::numeric_limits<float>::lowest();
+
+            for (uint32_t node = 0U; (node < nodeCount) && (node < m_IntegrateThreshold.size()); node++)
+            {
+                minValue = std::min(minValue, m_IntegrateThreshold[node]);
+                maxValue = std::max(maxValue, m_IntegrateThreshold[node]);
+            }
+
+            const float range = maxValue - minValue;
+
+            for (uint32_t node = 0U; (node < nodeCount) && (node < m_IntegrateThreshold.size()); node++)
+            {
+                colors[node] = HeatColor((range > 0.0f) ? ((m_IntegrateThreshold[node] - minValue) / range) : 0.0f);
+            }
+            return colors;
+        }
+        case MAP_WIRING:
+        {
+            for (const Link& link : links)
+            {
+                values[link.target] += link.weight;
+            }
+
+            const float maxValue = values.empty() ? 0.0f : *std::max_element(values.begin(), values.end());
+
+            for (uint32_t node = 0U; node < nodeCount; node++)
+            {
+                colors[node] = HeatColor((maxValue > 0.0f) ? (values[node] / maxValue) : 0.0f);
+            }
+            return colors;
+        }
+        case MAP_INPUT_REACH:
+        {
+            // Weighted mix of the sense colours, brightness by the total input weight
+            std::vector<sf::Color> inputColor(m_dataInput.size(), SegmentColor(""));
+            for (const Segment& segment : m_inputSegments)
+            {
+                for (uint32_t pos = 0U; (pos < segment.count) && (segment.start + pos < inputColor.size()); pos++)
+                {
+                    inputColor[segment.start + pos] = SegmentColor(segment.name);
+                }
+            }
+
+            std::vector<float> red(nodeCount, 0.0f);
+            std::vector<float> green(nodeCount, 0.0f);
+            std::vector<float> blue(nodeCount, 0.0f);
+
+            for (const Link& link : links)
+            {
+                if (link.fromInput && (link.source < inputColor.size()))
+                {
+                    values[link.target] += link.weight;
+                    red[link.target]    += link.weight * inputColor[link.source].r;
+                    green[link.target]  += link.weight * inputColor[link.source].g;
+                    blue[link.target]   += link.weight * inputColor[link.source].b;
+                }
+            }
+
+            const float maxValue = values.empty() ? 0.0f : *std::max_element(values.begin(), values.end());
+
+            for (uint32_t node = 0U; node < nodeCount; node++)
+            {
+                if ((maxValue > 0.0f) && (values[node] > 0.0f))
+                {
+                    const float brightness = std::sqrt(values[node] / maxValue) / values[node];
+
+                    colors[node] = sf::Color(static_cast<uint8_t>(std::min(255.0f, red[node]   * brightness)),
+                                             static_cast<uint8_t>(std::min(255.0f, green[node] * brightness)),
+                                             static_cast<uint8_t>(std::min(255.0f, blue[node]  * brightness)));
+                }
+            }
+            return colors;
+        }
+        case MAP_OUTPUT_REACH:
+        {
+            // Every output separately in its own colour, the colours add up
+            std::vector<float> red(nodeCount, 0.0f);
+            std::vector<float> green(nodeCount, 0.0f);
+            std::vector<float> blue(nodeCount, 0.0f);
+            std::vector<float> unusedInputs;
+
+            for (uint32_t out = 0U; out < m_dataOutput.size(); out++)
+            {
+                const std::vector<float> reach    = BackwardReach(links, out, 1U, unusedInputs);
+                const float              maxReach = reach.empty() ? 0.0f : *std::max_element(reach.begin(), reach.end());
+                const sf::Color          color    = OutputColor(out);
+
+                if (maxReach <= 0.0f)
+                {
+                    continue;
+                }
+
+                for (uint32_t node = 0U; node < nodeCount; node++)
+                {
+                    const float share = ReachShade(reach[node], maxReach);
+                    red[node]   += share * color.r;
+                    green[node] += share * color.g;
+                    blue[node]  += share * color.b;
+                }
+            }
+
+            for (uint32_t node = 0U; node < nodeCount; node++)
+            {
+                colors[node] = sf::Color(static_cast<uint8_t>(std::min(255.0f, red[node])),
+                                         static_cast<uint8_t>(std::min(255.0f, green[node])),
+                                         static_cast<uint8_t>(std::min(255.0f, blue[node])));
+            }
+            return colors;
+        }
+        case MAP_ACTIVITY:
+        default:
+        {
+            for (uint32_t node = 0U; node < nodeCount; node++)
+            {
+                colors[node] = HeatColor(FiringRate(node) / FIRING_RATE_FULL);
+            }
+            return colors;
+        }
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Where the signal of the focused inputs spreads: direct weight, then
+  *        m_reachSteps - 1 further steps through excitatory neurons, each
+  *        counting REACH_DECAY less. outputReach gets the share per output
+ **
+******************************************************************************/
+std::vector<float> DrawableSpikingNeuralNetwork::ForwardReach(const std::vector<Link>& links, const Focus& focus,
+                                                              std::vector<float>& outputReach) const
+{
+    const uint32_t     nodeCount = GetNodeCount();
+    const uint32_t     width     = m_CurrentSize.X();
+    std::vector<float> step(nodeCount, 0.0f);
+    std::vector<float> total(nodeCount, 0.0f);
+
+    for (const Link& link : links)
+    {
+        if (link.fromInput && (link.source >= focus.start) && (link.source < focus.start + focus.count))
+        {
+            step[link.target] += link.weight;
+        }
+    }
+
+    float factor = 1.0f;
+
+    for (uint32_t s = 0U; s < m_reachSteps; s++)
+    {
+        for (uint32_t node = 0U; node < nodeCount; node++)
+        {
+            total[node] += factor * step[node];
+        }
+
+        if ((s + 1U) == m_reachSteps)
+        {
+            break;
+        }
+
+        // Inhibitory neurons stop the spread, they lower activity
+        std::vector<float> next(nodeCount, 0.0f);
+        for (const Link& link : links)
+        {
+            if ((link.fromInput == false) && (IsInhibitory(link.source, width) == false))
+            {
+                next[link.target] += link.weight * step[link.source];
+            }
+        }
+        step.swap(next);
+        factor *= REACH_DECAY;
+    }
+
+    outputReach.assign(m_dataOutput.size(), 0.0f);
+    for (uint32_t out = 0U; (out < outputReach.size()) && (out < nodeCount); out++)
+    {
+        outputReach[out] = total[nodeCount - 1U - out];
+    }
+
+    return total;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Which neurons feed the outputs outStart..: m_reachSteps steps back
+  *        against the synapses from the output neurons (excitatory and
+  *        inhibitory, both influence), each counting REACH_DECAY less.
+  *        inputReach gets the influence of every input
+ **
+******************************************************************************/
+std::vector<float> DrawableSpikingNeuralNetwork::BackwardReach(const std::vector<Link>& links, const uint32_t outStart,
+                                                               const uint32_t outCount, std::vector<float>& inputReach) const
+{
+    const uint32_t     nodeCount = GetNodeCount();
+    std::vector<float> step(nodeCount, 0.0f);
+    std::vector<float> total(nodeCount, 0.0f);
+
+    inputReach.assign(m_dataInput.size(), 0.0f);
+
+    for (uint32_t out = outStart; (out < outStart + outCount) && (out < nodeCount); out++)
+    {
+        step[nodeCount - 1U - out] = 1.0f;
+    }
+
+    float factor = 1.0f;
+
+    for (uint32_t s = 0U; s <= m_reachSteps; s++)
+    {
+        // The outputs themselves (step 0) are left out, they would outshine their feeders
+        for (uint32_t node = 0U; (node < nodeCount) && (s > 0U); node++)
+        {
+            total[node] += factor * step[node];
+        }
+
+        if (s == m_reachSteps)
+        {
+            break;
+        }
+
+        factor *= REACH_DECAY;
+
+        std::vector<float> next(nodeCount, 0.0f);
+        for (const Link& link : links)
+        {
+            const float influence = link.weight * step[link.target];
+
+            if (link.fromInput)
+            {
+                if (link.source < inputReach.size())
+                {
+                    inputReach[link.source] += factor * influence;
+                }
+            }
+            else
+            {
+                next[link.source] += influence;
+            }
+        }
+        step.swap(next);
+    }
+
+    return total;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Slot of the input or output bar under the mouse, the name row
+  *        selects the whole group
+ **
+******************************************************************************/
+DrawableSpikingNeuralNetwork::Focus DrawableSpikingNeuralNetwork::PickSlot(const float pixelX, const float pixelY,
+                                                                           const float width, const float height) const
+{
+    Focus focus;
+
+    const bool inputLabel  = (pixelY >= 0.0f) && (pixelY < LABEL_HEIGHT);
+    const bool inputSlot   = (pixelY >= LABEL_HEIGHT) && (pixelY < LABEL_HEIGHT + SLOT_HEIGHT);
+    const bool outputSlot  = (pixelY >= height - LABEL_HEIGHT - SLOT_HEIGHT) && (pixelY < height - LABEL_HEIGHT);
+    const bool outputLabel = (pixelY >= height - LABEL_HEIGHT) && (pixelY < height);
+
+    if ((inputLabel || inputSlot || outputSlot || outputLabel) == false)
+    {
+        return focus;
+    }
+
+    const bool                       input  = inputLabel || inputSlot;
+    const thrust::host_vector<float>& values = input ? m_dataInput : m_dataOutput;
+    const SegmentLayouts layouts = LayoutSegments(input ? m_inputSegments : m_outputSegments, values.size(), width);
+
+    for (const SegmentLayout& layout : layouts)
+    {
+        if ((pixelX < layout.x) || (pixelX >= layout.x + layout.width) || (layout.segment.count == 0U))
+        {
+            continue;
+        }
+
+        focus.side = input ? FocusSide::INPUT : FocusSide::OUTPUT;
+
+        if (inputLabel || outputLabel)
+        {
+            focus.start = layout.segment.start;
+            focus.count = layout.segment.count;
+            focus.label = layout.segment.name + " (all " + utilities::math::IntToStr(layout.segment.count) + ")";
+        }
+        else
+        {
+            const float    slotWidth = layout.width / layout.segment.count;
+            const uint32_t pos       = std::min(static_cast<uint32_t>((pixelX - layout.x) / slotWidth), layout.segment.count - 1U);
+            const uint32_t index     = layout.segment.start + pos;
+            const float    value     = (index < values.size()) ? values[index] : 0.0f;
+
+            focus.start = index;
+            focus.count = 1U;
+            focus.label = (input ? InputLabel(index) : (layout.segment.name + "[" + SlotLabel(layout.segment, pos) + "]")) +
+                          " = " + utilities::math::FloatToStr(value, "%1.3f");
+        }
+        break;
+    }
+
+    return focus;
+}
+
+/*****************************************************************************/
+/**
+  * @brief One square per node, inhibitory ones get a blue corner mark
+ **
+******************************************************************************/
+void DrawableSpikingNeuralNetwork::DrawHeatMap(sf::RenderTarget& target, sf::RenderStates states, const ViewTransform& view,
+                                               const std::vector<sf::Color>& colors) const
+{
+    const uint32_t     nodeCount = GetNodeCount();
+    const float        cellSize  = CellSize(view);
+    const float        markSize  = std::max(cellSize * 0.2f, 2.0f);
+    const sf::Vector2f halfBox(cellSize * 0.5f, cellSize * 0.5f);
+    const sf::Color    inhibitoryColor(80, 140, 255, 140);
+
+    sf::VertexArray cells(sf::PrimitiveType::Triangles);
+    sf::VertexArray marks(sf::PrimitiveType::Triangles);
+
+    for (uint32_t node = 0U; node < nodeCount; node++)
+    {
+        const sf::Vector2f corner = ToScreen(view, NodePosition(node)) - halfBox;
+
+        appendQuad(cells, corner, {cellSize, cellSize}, (node < colors.size()) ? colors[node] : sf::Color::Black);
+
+        if (IsInhibitory(node, m_CurrentSize.X()))
+        {
+            appendQuad(marks, corner, {markSize, markSize}, inhibitoryColor);
+        }
+    }
+
+    target.draw(cells, states);
+    target.draw(marks, states);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Outlines the slots of the opposite bar the focused slot is
+  *        connected with, brighter for a larger share
+ **
+******************************************************************************/
+void DrawableSpikingNeuralNetwork::DrawReachMarks(sf::RenderTarget& target, sf::RenderStates states, const SegmentLayouts& layouts,
+                                                  const std::vector<float>& reach, const float barTop) const
+{
+    const float maxReach = reach.empty() ? 0.0f : *std::max_element(reach.begin(), reach.end());
+
+    if (maxReach <= 0.0f)
+    {
+        return;
+    }
+
+    sf::VertexArray outlines(sf::PrimitiveType::Lines);
+
+    for (const SegmentLayout& layout : layouts)
+    {
+        const float slotWidth = (layout.segment.count > 0U) ? (layout.width / layout.segment.count) : 0.0f;
+
+        for (uint32_t pos = 0U; pos < layout.segment.count; pos++)
+        {
+            const uint32_t index = layout.segment.start + pos;
+            const float    share = (index < reach.size()) ? (reach[index] / maxReach) : 0.0f;
+
+            if (share < REACH_MARK)
+            {
+                continue;
+            }
+
+            const sf::Color    color(255, 255, 255, static_cast<uint8_t>(80.0f + 175.0f * share));
+            const sf::Vector2f c[4] = { {layout.x + pos * slotWidth, barTop}, {layout.x + (pos + 1U) * slotWidth, barTop},
+                                        {layout.x + (pos + 1U) * slotWidth, barTop + SLOT_HEIGHT}, {layout.x + pos * slotWidth, barTop + SLOT_HEIGHT} };
+
+            for (uint32_t k = 0U; k < 4U; k++)
+            {
+                outlines.append({c[k], color});
+                outlines.append({c[(k + 1U) % 4U], color});
+            }
+        }
+    }
+
+    target.draw(outlines, states);
+}
+
+/*****************************************************************************/
+/**
   * @brief One colour per sense, the same in the bar and in the legend
  **
 ******************************************************************************/
@@ -694,6 +1249,22 @@ sf::Color DrawableSpikingNeuralNetwork::SegmentColor(const std::string& name)
     if (name == "Movement")   { return sf::Color(  0, 210, 210); }
     if (name == "Motor")      { return sf::Color(255, 120,  60); }
     return sf::Color(160, 160, 160);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Logarithmic 0..1 for the reach maps: influence falls fast with the
+  *        synapse steps, a linear scale would show the nearest neurons only
+ **
+******************************************************************************/
+float DrawableSpikingNeuralNetwork::ReachShade(const float value, const float maxValue)
+{
+    if ((maxValue <= 0.0f) || (value <= 0.0f))
+    {
+        return 0.0f;
+    }
+
+    return std::log1p(REACH_RANGE * value / maxValue) / std::log1p(REACH_RANGE);
 }
 
 /*****************************************************************************/

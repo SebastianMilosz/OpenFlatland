@@ -622,14 +622,10 @@ namespace codeframe
                 }
                 else
                 {
-                    std::string parentName( obj.Identity().ObjectName( false ) );
-                    std::string childNodeContainerName( node.Name() );
-                    std::string throwString = std::string("cXmlFormatter::LoadFromXML() Cant find childNode Id: " ) +
-                                              utilities::math::IntToStr( childLp ) +
-                                              std::string(" for object ") + parentName +
-                                              std::string(" object ChildList size: ") + utilities::math::IntToStr(obj.ChildList().size()) +
-                                              std::string(" inside node: ") + childNodeContainerName;
-                    throw std::runtime_error( throwString );
+                    // Child added after the file was written: it keeps its default values
+                    LOGGER( LOG_INFO << "cXmlFormatter::LoadFromXML() no stored data for child " << childLp << " (" <<
+                                        iser->Identity().ObjectName( false ) << ") of " << obj.Identity().ObjectName( false ) <<
+                                        ", default values used" );
                 }
                 childLp++;
             }

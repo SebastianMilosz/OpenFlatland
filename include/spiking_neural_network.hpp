@@ -42,6 +42,8 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< float >                            TargetRate;
         codeframe::Property< float >                            ThresholdAdaptRate;
         codeframe::Property< float >                            InhibitoryGain;
+        codeframe::Property< float >                            OutputTargetRate;
+        codeframe::Property< float >                            OutputThresholdAdaptRate;
         codeframe::Property< std::string >                      BrainFile;   ///< .snnb in the brain folder, empty = brain in the vectors above
 
                  SpikingNeuralNetwork(const std::string& name, ObjectNode* parent);
@@ -54,7 +56,7 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         // Step phase 3, after NeuralPopulation::Step: firing rates of the output neurons
         virtual void Finish(thrust::host_vector<float>& dataOutput);
 
-        // Reward of the current step, 0..1 (energy gained), modulates learning
+        // Reward of the current step, -1..1: energy gained (> 0), hazard pain (< 0), modulates learning
         void SetReward(const float reward) { m_reward = reward; }
 
         // Inheritance: synapses and adapted thresholds of the parent with mutations.

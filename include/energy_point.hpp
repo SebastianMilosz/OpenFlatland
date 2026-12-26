@@ -35,6 +35,10 @@ class EnergyPoint : public ConstElement, public DrawableObject
 
         bool IsEaten() const { return m_eaten; }
 
+        // Energy of a meal multiplied by this (zone of the source), set by the factory
+        void  SetFoodFactor( const float factor ) { m_foodFactor = factor; }
+        float GetFoodFactor() const { return m_foodFactor; }
+
         // 0..1, a fuller source smells stronger, a resting or eaten one does not smell
         float ScentStrength() const;
 
@@ -51,6 +55,7 @@ class EnergyPoint : public ConstElement, public DrawableObject
         sf::CircleShape          m_shape;
         bool                     m_eaten;
         int                      m_dormantSteps;
+        float                    m_foodFactor;
         codeframe::Point2D<int>  m_appliedPosition;
 };
 

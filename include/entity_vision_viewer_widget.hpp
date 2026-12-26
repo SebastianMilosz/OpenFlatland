@@ -16,6 +16,7 @@ class VisionViewerWidget : public sigslot::has_slots<>
         void OnKeyPressed( const sf::Keyboard::Key key );
         void OnKeyReleased( const sf::Keyboard::Key key );
         void SetObject( smart_ptr<codeframe::ObjectNode> obj );
+        void OnObjectDisposed( smart_ptr<codeframe::ObjectNode> obj ); // lets go of a removed object
         void Draw( const char* title, bool* p_open = nullptr );
 
         static constexpr unsigned int SCREEN_WIDTH = 320U;

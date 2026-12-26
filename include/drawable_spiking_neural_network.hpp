@@ -18,8 +18,10 @@
   * Drawing, mouse picking and synapse distances all use NodePosition, so only
   * that function has to change when the topology changes.
   *
-  * Inputs are drawn on top grouped by sense, outputs at the bottom connected
-  * to the output (motor) neurons.
+  * The brain area is a heat map, one cell per node (HeatMap). Synapse lines
+  * are optional on top (ConnectionView). Inputs are drawn on top grouped by
+  * sense, outputs at the bottom connected to the output (motor) neurons.
+  * Hovering a slot or a group of a bar shows its reach on the map.
  **
 ******************************************************************************/
 class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public DrawableObject, public SelectableElement
@@ -38,11 +40,24 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
 
         enum ConnectionView
         {
-            VIEW_DENSITY = 0,   ///< All synapses faint and additive, pathways glow
-            VIEW_ALL_LINES,     ///< Every synapse, colour by weight
+            VIEW_NONE = 0,      ///< No synapse lines, the heat map alone
             VIEW_HOVERED,       ///< Only synapses of the hovered (or selected) neuron
             VIEW_STRONG,        ///< Only strong or consolidated synapses
+            VIEW_DENSITY,       ///< All synapses faint and additive, pathways glow
+            VIEW_ALL_LINES,     ///< Every synapse, colour by weight
             VIEW_CNT
+        };
+
+        // What the heat map of the brain area shows
+        enum HeatMap
+        {
+            MAP_ACTIVITY = 0,   ///< Firing rate over the spike history
+            MAP_POTENTIAL,      ///< Level / threshold, how close to firing
+            MAP_THRESHOLD,      ///< Adapted threshold, relative to the brain's range
+            MAP_WIRING,         ///< Sum of incoming weights
+            MAP_INPUT_REACH,    ///< Direct input weight, tinted by the sense
+            MAP_OUTPUT_REACH,   ///< Influence on each output over a few synapse steps
+            MAP_CNT
         };
 
                  DrawableSpikingNeuralNetwork(const std::string& name, ObjectNode* parent);
@@ -66,6 +81,13 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
         float        NodeDistance(uint32_t nodeA, uint32_t nodeB) const;
 
         void            SetConnectionView(const int view);
+        void            SetHeatMap(const int map);
+        void            SetReachSteps(const int steps);
+
+        // Input or output slot (or a whole group) under the mouse, its reach is shown
+        bool            HasFocus() const { return m_focus.side != FocusSide::NONE; }
+        std::string     GetFocusLabel() const;
+        static sf::Color OutputColor(const uint32_t index);
         void            SetInputSegments(const Segments& segments)  { m_inputSegments  = segments; }
         void            SetOutputSegments(const Segments& segments) { m_outputSegments = segments; }
         const Segments& GetInputSegments() const  { return m_inputSegments; }
@@ -73,6 +95,7 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
 
         static sf::Color SegmentColor(const std::string& name);
         static sf::Color HeatColor(const float value);
+        static float     ReachShade(const float value, const float maxValue);
 
     private:
         static constexpr float NODE_BOX_SIZE      = 10.0f;
@@ -85,6 +108,35 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
         static constexpr float DENSITY_ALPHA      = 50.0f;  // alpha per unit weight in the density view
         static constexpr float STRONG_WEIGHT      = 0.3f;
         static constexpr float STRONG_STABILITY   = 0.5f;
+        static constexpr uint32_t REACH_STEPS_MAX = 8U;     // synapse steps followed from an input or to an output
+        static constexpr float REACH_DECAY        = 0.5f;   // each further step counts half
+        static constexpr float REACH_MARK         = 0.1f;   // opposite bar slots above this share are marked
+        static constexpr float REACH_RANGE        = 1000.0f; // reach shading covers three orders of magnitude
+
+        enum class FocusSide
+        {
+            NONE,
+            INPUT,
+            OUTPUT
+        };
+
+        // Slots of one bar under the mouse: one slot, or a whole group from its name row
+        struct Focus
+        {
+            FocusSide   side  = FocusSide::NONE;
+            uint32_t    start = 0U;
+            uint32_t    count = 0U;
+            std::string label;
+        };
+
+        // One synapse of the host copy, source is a neuron or an input
+        struct Link
+        {
+            uint32_t target;
+            uint32_t source;
+            bool     fromInput;
+            float    weight;
+        };
 
         // Maps model space positions to screen pixels (uniform scale, so distances are kept)
         struct ViewTransform
@@ -118,10 +170,25 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
                      const thrust::host_vector<float>& values, const float barTop, const float labelTop, const bool slotLabels) const;
         void DrawConnections(sf::RenderTarget& target, sf::RenderStates states, const ViewTransform& view,
                              const SegmentLayouts& inputLayouts) const;
+        void DrawHeatMap(sf::RenderTarget& target, sf::RenderStates states, const ViewTransform& view,
+                         const std::vector<sf::Color>& colors) const;
+        void DrawReachMarks(sf::RenderTarget& target, sf::RenderStates states, const SegmentLayouts& layouts,
+                            const std::vector<float>& reach, const float barTop) const;
 
-        int32_t m_selected = NO_NODE;
-        int32_t m_hovered  = NO_NODE;
-        int     m_connectionView = VIEW_DENSITY;
+        std::vector<Link>      CollectLinks() const;
+        std::vector<sf::Color> HeatColors(const std::vector<Link>& links) const;
+        std::vector<float>     ForwardReach(const std::vector<Link>& links, const Focus& focus, std::vector<float>& outputReach) const;
+        std::vector<float>     BackwardReach(const std::vector<Link>& links, const uint32_t outStart, const uint32_t outCount,
+                                             std::vector<float>& inputReach) const;
+        Focus                  PickSlot(const float pixelX, const float pixelY, const float width, const float height) const;
+        float                  CellSize(const ViewTransform& view) const;
+
+        int32_t  m_selected       = NO_NODE;
+        int32_t  m_hovered        = NO_NODE;
+        int      m_connectionView = VIEW_HOVERED;
+        int      m_heatMap        = MAP_ACTIVITY;
+        uint32_t m_reachSteps     = 3U;
+        Focus    m_focus;
 
         uint32_t GetSynapseSize() const { return m_Synapse.Size; }
         codeframe::Point2D<unsigned int> OffsetToCoordinate(const uint32_t offset) const;

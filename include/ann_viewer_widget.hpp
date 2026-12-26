@@ -15,6 +15,7 @@ class AnnViewerWidget : public sigslot::has_slots<>
        virtual ~AnnViewerWidget() = default;
 
         void SetObject( smart_ptr<codeframe::ObjectNode> obj );
+        void OnObjectDisposed( smart_ptr<codeframe::ObjectNode> obj ); // lets go of a removed object
         void Draw( const char* title, bool* p_open = nullptr );
 
     private:
@@ -27,7 +28,9 @@ class AnnViewerWidget : public sigslot::has_slots<>
         ImVec2             m_cursorPos;
         smart_ptr<Entity>  m_objEntity;
         int                m_selectedNode = 0;
-        int                m_connectionView = 0;
+        int                m_connectionView = 1;   // hovered neuron only, the heat map stays readable
+        int                m_heatMap        = 0;   // activity
+        int                m_reachSteps     = 3;
 };
 
 

@@ -61,6 +61,10 @@ namespace codeframe
 
             signal1< smart_ptr<ObjectNode> > signalContainerSelectionChanged;
 
+            // Object removed from the container, views showing it should let it go.
+            // Not a selection change, the selection of other containers stays
+            signal1< smart_ptr<ObjectNode> > signalContainerObjectDisposed;
+
         protected:
             virtual int InsertObject( smart_ptr<Object> classType, const int pos = -1 );
 

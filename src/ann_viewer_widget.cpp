@@ -26,6 +26,19 @@ void AnnViewerWidget::SetObject( smart_ptr<codeframe::ObjectNode> obj )
 
 /*****************************************************************************/
 /**
+  * @brief A removed creature is shown no more
+ **
+******************************************************************************/
+void AnnViewerWidget::OnObjectDisposed( smart_ptr<codeframe::ObjectNode> obj )
+{
+    if (static_cast<codeframe::ObjectNode*>(smart_ptr_getRaw(m_objEntity)) == smart_ptr_getRaw(obj))
+    {
+        m_objEntity = smart_ptr<Entity>(nullptr);
+    }
+}
+
+/*****************************************************************************/
+/**
   * @brief
  **
 ******************************************************************************/
@@ -42,11 +55,33 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
     ImGui::Text("Node = "); ImGui::SameLine();
     ImGui::InputInt("##Node=", &m_selectedNode, 1);
 
-    static const char* CONNECTION_VIEWS[] = { "Density gradient", "All lines", "Hovered neuron", "Strong only" };
+    static const char* HEAT_MAPS[] = { "Activity", "Potential", "Threshold", "Wiring", "Input reach", "Output reach" };
+    ImGui::Text("Map   = "); ImGui::SameLine();
+    ImGui::Combo("##HeatMap", &m_heatMap, HEAT_MAPS, IM_ARRAYSIZE(HEAT_MAPS));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Activity: firing rate over the last 64 steps\n"
+                          "Potential: level / threshold, how close to firing\n"
+                          "Threshold: adapted threshold, low .. high in this brain\n"
+                          "Wiring: sum of incoming synapse weights\n"
+                          "Input reach: direct weight from the senses, tinted by the sense\n"
+                          "Output reach: influence on each motor over the reach steps\n"
+                          "\nHover an input or output slot (or a group name) to see its reach");
+    }
+
+    ImGui::Text("Steps = "); ImGui::SameLine();
+    ImGui::SliderInt("##ReachSteps", &m_reachSteps, 1, 8);
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Synapse steps followed for the reach of inputs and outputs");
+    }
+
+    static const char* CONNECTION_VIEWS[] = { "No lines", "Hovered neuron", "Strong only", "Density gradient", "All lines" };
+    ImGui::Text("Lines = "); ImGui::SameLine();
     ImGui::Combo("##Connections", &m_connectionView, CONNECTION_VIEWS, IM_ARRAYSIZE(CONNECTION_VIEWS));
     if (ImGui::IsItemHovered())
     {
-        ImGui::SetTooltip("Density: faint additive lines, pathways glow\nAll lines: colour = weight\nHovered: in (green) / out (orange) of one neuron\nStrong: weight >= 0.3 or consolidated");
+        ImGui::SetTooltip("Hovered: in (green) / out (orange) of one neuron\nStrong: weight >= 0.3 or consolidated\nDensity: faint additive lines, pathways glow\nAll lines: colour = weight");
     }
     ImGui::PopItemWidth();
 
@@ -60,6 +95,8 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
         neuronPool.PullFromCore(); // the shown brain lives in the SNN core
         neuronPool.Select(m_selectedNode);
         neuronPool.SetConnectionView(m_connectionView);
+        neuronPool.SetHeatMap(m_heatMap);
+        neuronPool.SetReachSteps(m_reachSteps);
 
         // Show the hovered node, fall back to the selected one
         int32_t infoNode = neuronPool.GetHovered();
@@ -71,9 +108,17 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
             infoNode = m_selectedNode;
         }
 
-        ImGui::BeginChild("OuterRegion", ImVec2(MENU_LEFT_OFFSET, 300), false);
+        ImGui::BeginChild("OuterRegion", ImVec2(MENU_LEFT_OFFSET, 260), false);
 
-        if (neuronPool.IsValidNode(infoNode))
+        if (neuronPool.HasFocus())
+        {
+            ImGui::TextUnformatted("Reach of");
+            ImGui::TextUnformatted(neuronPool.GetFocusLabel().c_str());
+            ImGui::Spacing();
+            ImGui::TextWrapped("Map: where it leads (input) or what feeds it (output), %u synapse steps. "
+                               "White outlines on the other bar: connected slots.", (unsigned int)m_reachSteps);
+        }
+        else if (neuronPool.IsValidNode(infoNode))
         {
             ImGui::TextUnformatted(infoSource);
             for (const auto& infoLine : neuronPool.GetBlockInfo(infoNode))
@@ -87,6 +132,8 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
         {
             ImGui::TextUnformatted("Hover a node to inspect it,");
             ImGui::TextUnformatted("click to pin the selection.");
+            ImGui::TextUnformatted("Hover an input or output");
+            ImGui::TextUnformatted("slot to see its reach.");
         }
 
         ImGui::EndChild();
@@ -105,9 +152,33 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
             const sf::Color c = DrawableSpikingNeuralNetwork::SegmentColor(segment.name);
             ImGui::TextColored(ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f), "  %s (%u)", segment.name.c_str(), segment.count);
         }
-        ImGui::TextUnformatted("Neuron fill: firing rate");
-        ImGui::TextColored(ImVec4(0.31f, 0.55f, 1.0f, 1.0f), "  blue outline: inhibitory");
-        ImGui::TextUnformatted("Synapses:");
+        // Map legend, the reach of a hovered slot overrides the chosen map
+        static const char* MAP_LEGENDS[] = { "firing rate", "level / threshold", "threshold low .. high",
+                                             "incoming weight", "sense colour, bright = strong", "motor colour, bright = strong" };
+        const int mapIndex = neuronPool.HasFocus() ? -1 : m_heatMap;
+
+        if (mapIndex == DrawableSpikingNeuralNetwork::MAP_INPUT_REACH)
+        {
+            ImGui::TextUnformatted("Map: direct input weight,");
+            ImGui::TextUnformatted("  tinted by the sense");
+        }
+        else if (mapIndex == DrawableSpikingNeuralNetwork::MAP_OUTPUT_REACH)
+        {
+            ImGui::TextUnformatted("Map: feeds the motor");
+            for (uint32_t out = 0U; out < 3U; out++)
+            {
+                static const char* MOTOR_NAMES[3] = { "  L (turn left)", "  R (turn right)", "  F (forward)" };
+                const sf::Color c = DrawableSpikingNeuralNetwork::OutputColor(out);
+                ImGui::TextColored(ImVec4(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f), "%s", MOTOR_NAMES[out]);
+            }
+        }
+        else
+        {
+            ImGui::Text("Map: %s", (mapIndex < 0) ? "reach, black .. white" : MAP_LEGENDS[mapIndex]);
+            ImGui::TextUnformatted("  black, red, yellow, white");
+        }
+        ImGui::TextColored(ImVec4(0.31f, 0.55f, 1.0f, 1.0f), "  blue corner: inhibitory");
+        ImGui::TextUnformatted("Synapse lines:");
         ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.16f, 1.0f), "  excitatory");
         ImGui::TextColored(ImVec4(0.24f, 0.47f, 1.0f, 1.0f), "  inhibitory");
         ImGui::TextColored(ImVec4(0.31f, 1.0f, 0.47f, 1.0f), "  from senses");

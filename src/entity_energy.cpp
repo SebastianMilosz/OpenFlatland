@@ -15,12 +15,14 @@ EntityEnergy::EntityEnergy(codeframe::ObjectNode* parent) :
     Energy      ( this, "Energy"      , 0.0F                        , cPropertyInfo().Kind(KIND_REAL).Description("Energy") ),
     Metabolism  ( this, "Metabolism"  , 0.0F                        , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step for staying alive, 0 = only movement costs energy") ),
     FullEnergy  ( this, "FullEnergy"  , 1000.0F                     , cPropertyInfo().Kind(KIND_REAL).Description("Energy shown as full (green) on the creature") ),
+    PainGain    ( this, "PainGain"    , 0.1F                        , cPropertyInfo().Kind(KIND_REAL).Description("Pain (negative reward) per energy drained by a hazard in one step, 0.1 = 10 energy is full pain") ),
     EnergyVector( this, "EnergyVector", thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("EnergyVector"), std::bind(&EntityEnergy::GetConstEnergyVector, this), nullptr, std::bind(&EntityEnergy::GetEnergyVector, this) ),
     m_energyDataVector(1U, 0.0f),
     m_initialized(false),
     m_ageSteps(0U),
     m_meals(0U),
-    m_energyGained(0.0F)
+    m_energyGained(0.0F),
+    m_damageTaken(0.0F)
 {
     //ctor
 }
@@ -35,6 +37,19 @@ void EntityEnergy::AddEnergy(const float energy)
     Energy = (float)Energy + energy;
     m_meals++;
     m_energyGained += energy;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EntityEnergy::Drain(const float energy)
+{
+    const float taken = std::min(std::max(energy, 0.0F), (float)Energy);
+
+    Energy         = (float)Energy - taken;
+    m_damageTaken += taken;
 }
 
 /*****************************************************************************/

@@ -7,6 +7,7 @@
 #include <serializable_object_container.hpp>
 
 #include <random>
+#include <vector>
 
 #include "world.hpp"
 #include "entity.hpp"
@@ -64,6 +65,33 @@ class EntityFactory : public codeframe::ObjectContainer
         // Start energy, death, reproduction and the extinction guard, once per step
         void UpdateLife();
 
+        // One heritable value of a creature: how it mutates, its range and access
+        struct Gene
+        {
+            enum class Mutation
+            {
+                SCALE,      ///< Multiplicative noise within minValue..maxValue (Mutate)
+                ANGLE,      ///< Additive degrees, vision field of view (MutateGenome)
+                NONE        ///< Not inherited yet, every creature has the default
+            };
+
+            const char* name;
+            const char* group;          ///< "Brain", "Senses" or "Body"
+            const char* description;
+            float       minValue;
+            float       maxValue;
+            bool        logScale;       ///< Range over orders of magnitude, shown logarithmic
+            Mutation    mutation;
+            float     (*get)(Entity& entity);
+            void      (*set)(Entity& entity, const float value);
+        };
+
+        // All genes, the same table drives the mutation and the genome panel
+        static const std::vector<Gene>& Genes();
+
+        // Energy gained plus a little for every step alive
+        static float Fitness( Entity& entity );
+
     protected:
         smart_ptr<codeframe::Object> Create(
                                              const std::string& className,
@@ -83,7 +111,6 @@ class EntityFactory : public codeframe::ObjectContainer
         void              MutateGenome( Entity& child, Entity& parent );
         float             Mutate( const float value, const float minValue, const float maxValue );
 
-        static float                   Fitness( Entity& entity );
         static codeframe::Point2D<int> PositionOf( Entity& entity );
         unsigned int                   ValidCount();
 

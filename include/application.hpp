@@ -7,6 +7,8 @@
 #include "entity_factory.hpp"
 #include "const_elements_factory.hpp"
 #include "energy_points_factory.hpp"
+#include "environment_zones.hpp"
+#include "simulation_probe.hpp"
 #include "environment_editor.hpp"
 #include "font_factory.hpp"
 #include "gui_widgets_layer.hpp"
@@ -32,6 +34,7 @@ class Application : public codeframe::Object
             void ZoomViewAt(sf::Vector2i pixel, sf::RenderWindow& window, const float zoom);
             void SimulationStep();
             void ProcesseExport();
+            void Shutdown();
 
             const float         m_zoomAmount;
 
@@ -48,6 +51,8 @@ class Application : public codeframe::Object
             ConstElementsFactory    m_ConstElementsFactory;
             FontFactory             m_FontFactory;
             EnergyPointsFactory     m_EnergyPointsFactory; // last, configs load children by position
+            EnvironmentZones        m_Zones;               // child of the world, after its existing children
+            SimulationProbe         m_Probe;               // child of the world, debug records
             EnvironmentEditor       m_EnvironmentEditor;   // not a codeframe object, not stored
             const EntityShell*      m_editEntity = nullptr; // creature picked in edit mode, address only
 

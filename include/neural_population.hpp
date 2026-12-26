@@ -55,6 +55,18 @@ class NeuralPopulation
 
         const SnnApi& Api() const { return *m_api; }
 
+        // Backend the brains run on, for the user interface
+        enum class BackendState
+        {
+            NONE,         ///< Core not available, creatures do not think
+            GPU,          ///< CUDA backend
+            CPU,          ///< CPU backend, no CUDA library or no GPU
+            CPU_OUTDATED  ///< CPU backend, the CUDA library is from other core sources or version
+        };
+
+        BackendState GetBackendState() const;
+        const char*  GetBackendName() const;
+
         // Fresh empty network in a pool of the shape, thread safe. Invalid slot on error
         Slot Acquire(const Shape& shape, const std::vector<SnnPortDesc>& ports);
 

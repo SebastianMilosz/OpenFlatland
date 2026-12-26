@@ -52,6 +52,8 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
     TargetRate        (this, "TargetRate"        , 0.03F, cPropertyInfo().Kind( KIND_REAL ).Description("Firing rate each neuron aims for, 0.03 = 3% of steps") ),
     ThresholdAdaptRate(this, "ThresholdAdaptRate", 0.05F, cPropertyInfo().Kind( KIND_REAL ).Description("Threshold change per spike, 0 = fixed thresholds") ),
     InhibitoryGain    (this, "InhibitoryGain"    , 3.0F , cPropertyInfo().Kind( KIND_REAL ).Description("Strength of inhibitory synapses relative to excitatory") ),
+    OutputTargetRate  (this, "OutputTargetRate"  , 0.06F, cPropertyInfo().Kind( KIND_REAL ).Description("Firing rate the motor (output) neurons aim for, MotorRateFull = full speed") ),
+    OutputThresholdAdaptRate(this, "OutputThresholdAdaptRate", 0.2F, cPropertyInfo().Kind( KIND_REAL ).Description("Threshold change per spike of the motor neurons, how fast a silent motor wakes up") ),
     BrainFile         (this, "BrainFile"         , std::string(""), cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_TEXT ).Description("Brain checkpoint in the brain folder, written when the configuration is saved"),
                         nullptr,
                         [this](std::string value) { this->OnBrainFileLoaded(value); }
@@ -615,13 +617,15 @@ bool SpikingNeuralNetwork::ExportBrain(const std::string& path, const NeuralPopu
 void SpikingNeuralNetwork::SyncParams()
 {
     SnnModelParams params = SnnDefaultModelParams();
-    params.stdpRate           = (float)StdpRate;
-    params.rewardRate         = (float)RewardRate;
-    params.refractorySteps    = static_cast<uint32_t>(std::lround(std::max((float)RefractorySteps, 0.0F)));
-    params.leak               = (float)Leak;
-    params.targetRate         = (float)TargetRate;
-    params.thresholdAdaptRate = (float)ThresholdAdaptRate;
-    params.inhibitoryGain     = (float)InhibitoryGain;
+    params.stdpRate                 = (float)StdpRate;
+    params.rewardRate               = (float)RewardRate;
+    params.refractorySteps          = static_cast<uint32_t>(std::lround(std::max((float)RefractorySteps, 0.0F)));
+    params.leak                     = (float)Leak;
+    params.targetRate               = (float)TargetRate;
+    params.thresholdAdaptRate       = (float)ThresholdAdaptRate;
+    params.inhibitoryGain           = (float)InhibitoryGain;
+    params.outputTargetRate         = (float)OutputTargetRate;
+    params.outputThresholdAdaptRate = (float)OutputThresholdAdaptRate;
 
     if (std::memcmp(&params, &m_params, sizeof(SnnModelParams)) != 0)
     {

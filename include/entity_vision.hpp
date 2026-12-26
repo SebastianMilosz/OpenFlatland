@@ -27,9 +27,16 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
         codeframe::Property<int                           > RaysStartingAngle;
         codeframe::Property<int                           > RaysEndingAngle;
         codeframe::Property< thrust::host_vector<RayData> > VisionVector;
+        codeframe::Property< thrust::host_vector<float>   > DangerVector;  ///< Per ray 0..1, red over green and blue of the hit (hazard = 1)
 
         const thrust::host_vector<RayData>& GetConstVisionVector() const override;
               thrust::host_vector<RayData>& GetVisionVector() override;
+
+        const thrust::host_vector<float>& GetConstDangerVector() const { return m_dangerDataVector; }
+              thrust::host_vector<float>& GetDangerVector() { return m_dangerDataVector; }
+
+        // Fixed meaning of the hit colour (RGBA integer), 0 for walls, food, creatures and a miss
+        static float DangerSignal(const uint32_t fixture);
 
         void CastRays(b2World& world, const b2Vec2& p1);
 
@@ -52,6 +59,7 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
 
         std::vector<EntityVision::Ray> m_visionVector;
         thrust::host_vector<RayData> m_visionDataVector;
+        thrust::host_vector<float>   m_dangerDataVector;
 
     private:
         static constexpr float NUMBER_PI = 3.141592654F;

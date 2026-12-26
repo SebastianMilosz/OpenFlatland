@@ -16,6 +16,7 @@ class PropertyEditorWidget : public sigslot::has_slots<>
 
         void Clear();
         void SetObject(smart_ptr<codeframe::ObjectNode> obj);
+        void OnObjectDisposed(smart_ptr<codeframe::ObjectNode> obj); // lets go of a removed object
         void Draw(const char* title, bool* p_open = NULL);
 
     private:

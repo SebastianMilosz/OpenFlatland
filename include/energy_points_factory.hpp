@@ -11,6 +11,8 @@
 #include "const_element.hpp"
 #include "energy_point.hpp"
 
+class EnvironmentZones;
+
 /*****************************************************************************/
 /**
   * @brief Keeps energy points in the world: removes eaten ones and spawns
@@ -44,6 +46,9 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
         using codeframe::ObjectContainer::Dispose;
         bool Dispose( smart_ptr<codeframe::ObjectNode> obj ) override;
 
+        // Zones scale the meals and give the random spawn area, nullptr = no zones
+        void SetZones( const EnvironmentZones* zones ) { m_zones = zones; }
+
         void Update();
 
         // A starved creature leaves an energy source where it died
@@ -61,10 +66,12 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
 
     private:
         void RemoveEaten();
+        void UpdateFoodFactors();
         void Spawn();
         unsigned int ValidCount();
 
-        std::mt19937 m_generator;
+        std::mt19937             m_generator;
+        const EnvironmentZones*  m_zones = nullptr;
 };
 
 #endif // ENERGY_POINTS_FACTORY_HPP_INCLUDED

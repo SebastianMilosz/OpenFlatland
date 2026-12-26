@@ -92,6 +92,19 @@ void VisionViewerWidget::SetObject(smart_ptr<codeframe::ObjectNode> obj)
 
 /*****************************************************************************/
 /**
+  * @brief A removed creature is shown no more, also with the lock on
+ **
+******************************************************************************/
+void VisionViewerWidget::OnObjectDisposed(smart_ptr<codeframe::ObjectNode> obj)
+{
+    if ( static_cast<codeframe::ObjectNode*>( smart_ptr_getRaw( m_objEntity ) ) == smart_ptr_getRaw( obj ) )
+    {
+        m_objEntity = smart_ptr<Entity>( nullptr );
+    }
+}
+
+/*****************************************************************************/
+/**
   * @brief
  **
 ******************************************************************************/

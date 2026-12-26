@@ -35,6 +35,7 @@ class EntityGhost : public EntityShell
         float m_prevEnergy;
         bool  m_prevEnergyValid;
         float m_prevScent;
+        float m_prevDamage;
 };
 
 #endif // ENTITYGHOST_HPP

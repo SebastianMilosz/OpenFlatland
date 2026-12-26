@@ -41,10 +41,49 @@ NeuralPopulation::NeuralPopulation() :
         LOGGER( LOG_ERROR << "SNN core not available, creatures will not think" );
         m_context = nullptr;
     }
+    else if (GetBackendState() == BackendState::CPU_OUTDATED)
+    {
+        LOGGER( LOG_WARNING << "SNN core backend: " << m_api->GetBackendName(m_context) << ", rebuild the snn_cuda target" );
+    }
     else
     {
         LOGGER( LOG_INFO << "SNN core backend: " << m_api->GetBackendName(m_context) );
     }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Outdated: the core refused the CUDA library, built from other sources
+ **
+******************************************************************************/
+NeuralPopulation::BackendState NeuralPopulation::GetBackendState() const
+{
+    if (m_context == nullptr)
+    {
+        return BackendState::NONE;
+    }
+
+    if (m_api->GetBackend(m_context) == SNN_BACKEND_CUDA)
+    {
+        return BackendState::GPU;
+    }
+
+    if (std::strstr(m_api->GetBackendName(m_context), "is outdated") != nullptr)
+    {
+        return BackendState::CPU_OUTDATED;
+    }
+
+    return BackendState::CPU;
+}
+
+/*****************************************************************************/
+/**
+  * @brief Device name, for the CPU with the reason CUDA is not used
+ **
+******************************************************************************/
+const char* NeuralPopulation::GetBackendName() const
+{
+    return (m_context != nullptr) ? m_api->GetBackendName(m_context) : "SNN core not available";
 }
 
 /*****************************************************************************/

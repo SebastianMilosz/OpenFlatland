@@ -8,6 +8,7 @@
 #include "console_widget.hpp"
 #include "property_editor_widget.hpp"
 #include "ann_viewer_widget.hpp"
+#include "genome_widget.hpp"
 #include "entity_vision_viewer_widget.hpp"
 #include "information_widget.hpp"
 
@@ -16,7 +17,7 @@
 class GUIWidgetsLayer
 {
     public:
-        enum { MOUSE_MODE_SEL_ENTITY, MOUSE_MODE_DEL_ENTITY, MOUSE_MODE_ADD_ENTITY, MOUSE_MODE_ADD_LINE, MOUSE_MODE_EDIT_WORLD, MOUSE_MODE_ADD_ENERGY };
+        enum { MOUSE_MODE_SEL_ENTITY, MOUSE_MODE_DEL_ENTITY, MOUSE_MODE_ADD_ENTITY, MOUSE_MODE_ADD_LINE, MOUSE_MODE_EDIT_WORLD, MOUSE_MODE_ADD_ENERGY, MOUSE_MODE_ADD_ZONE };
 
     public:
         class GuiDataStorage : public utilities::data::DataStorage
@@ -154,6 +155,10 @@ class GUIWidgetsLayer
         // 0 = paused, > 0 = multiple of real time, < 0 = as fast as possible
         int         GetSimulationSpeed() const;
         void        SetSimulationStats( const float stepsPerSecond, const float realTimeFactor );
+        void        SetSimulationSpeedIndex( const int index ) { m_SimulationSpeedIndex = index; }
+
+        // World object (zones, probe) shown by the World button of the toolbox
+        void        SetWorldObject( smart_ptr<codeframe::ObjectNode> world ) { m_WorldObject = world; }
 
         // Brain export buttons, the application does the export and reports back
         enum ExportRequest { EXPORT_NONE = 0, EXPORT_BEST, EXPORT_SELECTED };
@@ -163,6 +168,7 @@ class GUIWidgetsLayer
         ConsoleWidget&          GetConsoleWidget() { return m_ConsoleWidget; }
         PropertyEditorWidget&   GetPropertyEditorWidget() { return m_PropertyEditorWidget; }
         AnnViewerWidget&        GetAnnViewerWidget() { return m_AnnViewerWidget; }
+        GenomeWidget&           GetGenomeWidget() { return m_GenomeWidget; }
         VisionViewerWidget&     GetVisionViewerWidget() { return m_VisionViewerWidget; }
         InformationWidget&      GetInformationWidget() { return m_InformationWidget; }
 
@@ -178,6 +184,7 @@ class GUIWidgetsLayer
         bool           m_ConsoleWidgetOpen = false;
         bool           m_PropertyEditorOpen = false;
         bool           m_AnnViewerWidgetOpen = false;
+        bool           m_GenomeWidgetOpen = false;
         bool           m_VisionViewerWidgetOpen = false;
         bool           m_InformationWidgetOpen = false;
         bool           m_ToolboxOpen = false;
@@ -188,16 +195,19 @@ class GUIWidgetsLayer
         float          m_RealTimeFactor       = 0.0F;
         ExportRequest  m_ExportRequest        = EXPORT_NONE;
         std::string    m_ExportResult;
+        smart_ptr<codeframe::ObjectNode> m_WorldObject;
 
         std::vector< sf::Rect<int> > m_guiRegions;
 
         void DrawToolbox();
+        void DrawBackendState();
         void ToolButton( const char* label, const int mode, const char* help );
 
         // Okienka Gui
         ConsoleWidget        m_ConsoleWidget;
         PropertyEditorWidget m_PropertyEditorWidget;
         AnnViewerWidget      m_AnnViewerWidget;
+        GenomeWidget         m_GenomeWidget;
         VisionViewerWidget   m_VisionViewerWidget;
         InformationWidget    m_InformationWidget;
 };
