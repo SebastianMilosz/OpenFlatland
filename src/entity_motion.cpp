@@ -21,15 +21,18 @@ EntityMotion::EntityMotion(codeframe::ObjectNode* parent) :
     MaxRotation     ( this, "MaxRotation"     , 180.0F, cPropertyInfo().Kind(KIND_REAL).Description("Rotation speed at full motor rate [deg/s]") ),
     MotorRateFull   ( this, "MotorRateFull"   , 0.12F , cPropertyInfo().Kind(KIND_REAL).Description("Motor neuron firing rate that means full speed") ),
     MotionSense     ( this, "MotionSense"     , thrust::host_vector<float>(SENSE_CNT, 0.0F), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Measured movement -1..1: forward speed, rotation speed")),
+    WithdrawalReflex( this, "WithdrawalReflex", 0.5F  , cPropertyInfo().Kind(KIND_REAL).Description("Built-in escape: while in pain the forward command is at least this, 0 = no reflex") ),
     m_velocityRotationPrew(0.0F),
-    m_velocityForwardPrew(0.0F)
+    m_velocityForwardPrew(0.0F),
+    m_pain(0.0F)
 {
     //ctor
 }
 
 /*****************************************************************************/
 /**
-  * @brief Antagonistic motor neurons: rotation = left - right, forward = forward rate.
+  * @brief Antagonistic motor neurons: rotation = left - right, forward = forward rate,
+  *        at least the withdrawal reflex while in pain.
   *        Silent neurons mean no movement and no energy cost.
  **
 ******************************************************************************/
@@ -65,6 +68,15 @@ void EntityMotion::synchronize(b2Body& body)
         velocityForward  = (float)VelocityForward;
         rotationCmd = ((float)MaxRotation > 0.0F) ? (velocityRotation / (float)MaxRotation) : 0.0F;
         forwardCmd  = ((float)MaxForward  > 0.0F) ? (velocityForward  / (float)MaxForward ) : 0.0F;
+    }
+
+    // Withdrawal reflex: any pain pushes forward, out of the hazard, whatever the brain says
+    const float reflexCmd = (m_pain > 0.0F) ? std::clamp((float)WithdrawalReflex, 0.0F, 1.0F) : 0.0F;
+
+    if (reflexCmd > forwardCmd)
+    {
+        forwardCmd      = reflexCmd;
+        velocityForward = forwardCmd * (float)MaxForward;
     }
 
     const bool wantsToMove = (std::fabs(velocityRotation) > 0.0F) || (std::fabs(velocityForward) > 0.0F);

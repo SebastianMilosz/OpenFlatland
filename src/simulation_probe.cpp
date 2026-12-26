@@ -87,7 +87,7 @@ void SimulationProbe::Initialize( const std::string& directory )
 ******************************************************************************/
 bool SimulationProbe::Open()
 {
-    if (m_world.is_open() && m_creatures.is_open())
+    if (m_world.is_open() && m_creatures.is_open() && m_hazards.is_open())
     {
         return true;
     }
@@ -97,8 +97,9 @@ bool SimulationProbe::Open()
 
     m_world.open( m_directory + "/world.csv", std::ios::trunc );
     m_creatures.open( m_directory + "/creatures.csv", std::ios::trunc );
+    m_hazards.open( m_directory + "/hazards.csv", std::ios::trunc );
 
-    if ((m_world.is_open() == false) || (m_creatures.is_open() == false))
+    if ((m_world.is_open() == false) || (m_creatures.is_open() == false) || (m_hazards.is_open() == false))
     {
         LOGGER( LOG_WARNING << "Probe: can not write to " << m_directory );
         Enabled = false;
@@ -107,7 +108,8 @@ bool SimulationProbe::Open()
 
     m_started = std::chrono::steady_clock::now();
     m_world     << "step,seconds,creatures,zone_counts,food_points,food_energy,hazards,mean_energy,mean_gained,mean_damage\n";
-    m_creatures << "step,name,generation,brain,x,y,zone,energy,gained,damage,meals,age,motor0,motor1,danger_seen,food_seen\n";
+    m_hazards   << "start_step,name,generation,zone,steps,damage,distance_px,forward_cmd,turn_cmd,end\n";
+    m_creatures << "step,name,generation,brain,x,y,zone,energy,gained,damage,meals,age,motor_left,motor_right,motor_forward,danger_seen,food_seen\n";
     return true;
 }
 
@@ -142,7 +144,14 @@ void SimulationProbe::OnStep( EntityFactory& creatures, EnergyPointsFactory& foo
         m_shotPending = m_step;
     }
 
-    if (((m_step % (uint64_t)std::max( (int)IntervalSteps, 1 )) != 0U) || (Open() == false))
+    if (Open() == false)
+    {
+        return;
+    }
+
+    TrackHazards( creatures, zones );
+
+    if ((m_step % (uint64_t)std::max( (int)IntervalSteps, 1 )) != 0U)
     {
         return;
     }
@@ -247,6 +256,7 @@ void SimulationProbe::WriteCreatures( EntityFactory& creatures, const Environmen
                     << zones.ZoneOf( position.x, position.y ) << ',' << (float)energy.Energy << ',' << energy.GetEnergyGained() << ','
                     << energy.GetDamageTaken() << ',' << energy.GetMeals() << ',' << energy.GetAgeSteps() << ','
                     << ((motors.size() > 0U) ? motors[0] : 0.0F) << ',' << ((motors.size() > 1U) ? motors[1] : 0.0F) << ','
+                    << ((motors.size() > 2U) ? motors[2] : 0.0F) << ','
                     << dangerSeen << ',' << foodSeen << '\n';
     }
     m_creatures.flush();
@@ -277,4 +287,114 @@ void SimulationProbe::OnFrame( sf::RenderWindow& window )
         LOGGER( LOG_WARNING << "Probe: screenshot " << path << " not saved" );
     }
     m_shotPending = 0U;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void SimulationProbe::EndVisit( const HazardVisit& visit, const char* end )
+{
+    const float steps = (float)std::max( visit.steps, 1U );
+
+    m_hazards << visit.start << ',' << visit.name << ',' << visit.generation << ',' << visit.zone << ',' << visit.steps << ','
+              << visit.damage << ',' << visit.distance << ',' << visit.forward / steps << ',' << visit.turn / steps << ',' << end << '\n';
+}
+
+/*****************************************************************************/
+/**
+  * @brief Every step: a creature that lost energy to a hazard since the last
+  *        step is inside one. A stay ends when the damage stops (left) or the
+  *        creature is gone (died)
+ **
+******************************************************************************/
+void SimulationProbe::TrackHazards( EntityFactory& creatures, const EnvironmentZones& zones )
+{
+    std::map<const Entity*, float> damageNow;
+
+    for (unsigned int n = 0U; n < creatures.Count(); n++)
+    {
+        smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( creatures.Get( n ) );
+
+        if ((smart_ptr_isValid( entity ) == false) || ((const b2Body*)nullptr == entity->GetDescriptor().Body))
+        {
+            continue;
+        }
+
+        const Entity* key    = smart_ptr_getRaw( entity );
+        const float   damage = entity->Energy().GetDamageTaken();
+        damageNow[key] = damage;
+
+        auto last = m_lastDamage.find( key );
+        if (last == m_lastDamage.end())
+        {
+            continue; // first seen, or a new creature at an old address
+        }
+
+        const float delta = damage - last->second;
+        auto        visit = m_visits.find( key );
+
+        if (delta <= 0.0F)
+        {
+            if (visit != m_visits.end())
+            {
+                EndVisit( visit->second, "left" );
+                m_visits.erase( visit );
+            }
+            continue;
+        }
+
+        const b2Vec2  position = PhysicsBody::sDescriptor::Meters2Pixels( entity->GetDescriptor().Body->GetPosition() );
+        const auto&   motors   = entity->GetEngine().Output.GetConstValue();
+        const float   rateFull = std::max( (float)entity->Motion().MotorRateFull, 0.001F );
+        const float   left     = (motors.size() > 0U) ? motors[0] : 0.0F;
+        const float   right    = (motors.size() > 1U) ? motors[1] : 0.0F;
+        const float   forward  = (motors.size() > 2U) ? motors[2] : 0.0F;
+
+        if (visit == m_visits.end())
+        {
+            HazardVisit fresh;
+            fresh.start      = m_step;
+            fresh.name       = entity->Identity().ObjectName();
+            fresh.generation = (int)entity->Generation;
+            fresh.zone       = zones.ZoneOf( position.x, position.y );
+            fresh.lastX      = position.x;
+            fresh.lastY      = position.y;
+            visit = m_visits.emplace( key, fresh ).first;
+        }
+
+        HazardVisit& stay = visit->second;
+        const float  dx   = position.x - stay.lastX;
+        const float  dy   = position.y - stay.lastY;
+
+        stay.steps++;
+        stay.damage   += delta;
+        stay.distance += std::sqrt( dx * dx + dy * dy );
+        stay.forward  += std::clamp( forward / rateFull, 0.0F, 1.0F );
+        stay.turn     += std::clamp( std::fabs( left - right ) / rateFull, 0.0F, 1.0F );
+        stay.lastX     = position.x;
+        stay.lastY     = position.y;
+    }
+
+    // Creatures gone while inside a hazard died there
+    for (auto it = m_visits.begin(); it != m_visits.end();)
+    {
+        if (damageNow.find( it->first ) == damageNow.end())
+        {
+            EndVisit( it->second, "died" );
+            it = m_visits.erase( it );
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    m_lastDamage.swap( damageNow );
+
+    if ((m_step % 600U) == 0U)
+    {
+        m_hazards.flush();
+    }
 }

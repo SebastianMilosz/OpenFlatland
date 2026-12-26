@@ -89,6 +89,7 @@ void EntityFactory::UpdateLife()
                 entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionVector" );
                 entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionSense" );
                 entity->GetEngine().EnsureVectorInput( "../../../Vision.DangerVector" ); // appended, learned inputs keep their positions
+                entity->GetEngine().EnsureVectorInput( "../../../Energy.PainVector" );   // appended after the danger sense
             }
         }
         else if ( energy.IsDepleted() == true )
@@ -393,7 +394,10 @@ const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
           [](Entity& e, const float v) { e.Motion().MaxRotation = v; } },
         { "Motor rate full" , "Body"  , "Motor neuron firing rate that means full speed", 0.03F, 0.5F, true, M::SCALE,
           [](Entity& e) { return (float)e.Motion().MotorRateFull; },
-          [](Entity& e, const float v) { e.Motion().MotorRateFull = v; } }
+          [](Entity& e, const float v) { e.Motion().MotorRateFull = v; } },
+        { "Withdrawal"      , "Body"  , "Built-in escape: while in pain the forward command is at least this, 0 = none", 0.0F, 1.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Motion().WithdrawalReflex; },
+          [](Entity& e, const float v) { e.Motion().WithdrawalReflex = v; } }
     };
 
     return GENES;

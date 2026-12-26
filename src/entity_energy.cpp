@@ -17,12 +17,15 @@ EntityEnergy::EntityEnergy(codeframe::ObjectNode* parent) :
     FullEnergy  ( this, "FullEnergy"  , 1000.0F                     , cPropertyInfo().Kind(KIND_REAL).Description("Energy shown as full (green) on the creature") ),
     PainGain    ( this, "PainGain"    , 0.1F                        , cPropertyInfo().Kind(KIND_REAL).Description("Pain (negative reward) per energy drained by a hazard in one step, 0.1 = 10 energy is full pain") ),
     EnergyVector( this, "EnergyVector", thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("EnergyVector"), std::bind(&EntityEnergy::GetConstEnergyVector, this), nullptr, std::bind(&EntityEnergy::GetEnergyVector, this) ),
+    PainVector  ( this, "PainVector"  , thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Pain sense 0..1, hazard damage of the last step"), std::bind(&EntityEnergy::GetConstPainVector, this), nullptr, std::bind(&EntityEnergy::GetPainVector, this) ),
     m_energyDataVector(1U, 0.0f),
+    m_painDataVector(1U, 0.0F),
     m_initialized(false),
     m_ageSteps(0U),
     m_meals(0U),
     m_energyGained(0.0F),
-    m_damageTaken(0.0F)
+    m_damageTaken(0.0F),
+    m_damageAtSync(0.0F)
 {
     //ctor
 }
@@ -122,4 +125,8 @@ void EntityEnergy::synchronize(b2Body& body)
 
     // Network input: fill level 0..1 (hungry .. full), same as the creature colour
     m_energyDataVector[0U] = GetFill();
+
+    // Network input: pain 0..1, hazard damage since the last step (PAIN_FULL is full pain)
+    m_painDataVector[0U] = std::clamp((m_damageTaken - m_damageAtSync) / PAIN_FULL, 0.0F, 1.0F);
+    m_damageAtSync       = m_damageTaken;
 }

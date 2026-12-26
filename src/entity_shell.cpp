@@ -154,6 +154,7 @@ void EntityShell::synchronize(b2Body& body)
     m_triangle.setPosition({xpos, ypos});
     m_triangle.setRotation(sf::degrees(rot));
 
+    m_motion.SetPain(m_energy.GetPain()); // pain sensed in the last step
     m_motion.synchronize(body);
     m_energy.synchronize(body);
 

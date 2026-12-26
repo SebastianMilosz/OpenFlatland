@@ -22,6 +22,10 @@ class EntityMotion : public PhysicsBody
         codeframe::Property<float> MaxRotation;
         codeframe::Property<float> MotorRateFull;
         codeframe::Property< thrust::host_vector<float> > MotionSense;
+        codeframe::Property<float> WithdrawalReflex;
+
+        // Pain of the last step 0..1, set before synchronize: any pain starts the withdrawal reflex
+        void SetPain( const float pain ) { m_pain = pain; }
 
         void synchronize( b2Body& body ) override;
 
@@ -41,6 +45,7 @@ class EntityMotion : public PhysicsBody
 
         float m_velocityRotationPrew;
         float m_velocityForwardPrew;
+        float m_pain;
 };
 
 #endif // ENTITY_MOTION_HPP
