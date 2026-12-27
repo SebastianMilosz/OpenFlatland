@@ -14,7 +14,9 @@ using namespace codeframe;
 ZoneShape::ZoneShape( const std::string& name, const int level, const std::string& corners ) :
     Object( name, nullptr ),
     Level  ( this, "Level"  , level  , cPropertyInfo().Kind( KIND_NUMBER ).Description("Difficulty: 0 safe, every level higher has richer food and more and stronger hazards") ),
-    Corners( this, "Corners", corners, cPropertyInfo().Kind( KIND_TEXT   ).Description("Corner points x;y separated by spaces. Edit mode: drag a corner, Ctrl+click an edge adds one, Delete removes the selected one") )
+    Corners( this, "Corners", corners, cPropertyInfo().Kind( KIND_TEXT   ).Description("Corner points x;y separated by spaces. Edit mode: drag a corner, Ctrl+click an edge adds one, Delete removes the selected one") ),
+    Hazards( this, "Hazards", 1.0F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Hazard coverage of the level multiplied by this, 0 = no hazards in this shape (a puzzle is the danger there)") ),
+    Plants ( this, "Plants" , 0      , cPropertyInfo().Kind( KIND_NUMBER ).Description("Plants the flora keeps alive in this shape at least: food on the way further, 0 = none") )
 {
 }
 

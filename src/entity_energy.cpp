@@ -16,6 +16,7 @@ EntityEnergy::EntityEnergy(codeframe::ObjectNode* parent) :
     Metabolism  ( this, "Metabolism"  , 0.0F                        , cPropertyInfo().Kind(KIND_REAL).Description("Energy used per step for staying alive, 0 = only movement costs energy") ),
     FullEnergy  ( this, "FullEnergy"  , 1000.0F                     , cPropertyInfo().Kind(KIND_REAL).Description("Energy shown as full (green) on the creature") ),
     PainGain    ( this, "PainGain"    , 0.1F                        , cPropertyInfo().Kind(KIND_REAL).Description("Pain (negative reward) per energy drained by a hazard in one step, 0.1 = 10 energy is full pain") ),
+    Predator    ( this, "Predator"    , false                       , cPropertyInfo().Kind(KIND_LOGIC).Description("Hunter: drains energy from the other creatures it touches (gene)") ),
     EnergyVector( this, "EnergyVector", thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("EnergyVector"), std::bind(&EntityEnergy::GetConstEnergyVector, this), nullptr, std::bind(&EntityEnergy::GetEnergyVector, this) ),
     PainVector  ( this, "PainVector"  , thrust::host_vector<float>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Pain sense 0..1, hazard damage of the last step"), std::bind(&EntityEnergy::GetConstPainVector, this), nullptr, std::bind(&EntityEnergy::GetPainVector, this) ),
     m_energyDataVector(1U, 0.0f),
@@ -47,12 +48,26 @@ void EntityEnergy::AddEnergy(const float energy)
   * @brief
  **
 ******************************************************************************/
-void EntityEnergy::Drain(const float energy)
+float EntityEnergy::Drain(const float energy)
 {
     const float taken = std::min(std::max(energy, 0.0F), (float)Energy);
 
     Energy         = (float)Energy - taken;
     m_damageTaken += taken;
+
+    return taken;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+void EntityEnergy::Absorb(const float energy)
+{
+    Energy          = (float)Energy + std::max(energy, 0.0F);
+    m_energyGained += std::max(energy, 0.0F);
+    m_preyGained   += std::max(energy, 0.0F);
 }
 
 /*****************************************************************************/
@@ -127,6 +142,7 @@ void EntityEnergy::synchronize(b2Body& body)
     m_energyDataVector[0U] = GetFill();
 
     // Network input: pain 0..1, hazard damage since the last step (PAIN_FULL is full pain)
-    m_painDataVector[0U] = std::clamp((m_damageTaken - m_damageAtSync) / PAIN_FULL, 0.0F, 1.0F);
+    m_painDataVector[0U] = m_bitten ? 1.0F : std::clamp((m_damageTaken - m_damageAtSync) / PAIN_FULL, 0.0F, 1.0F);
     m_damageAtSync       = m_damageTaken;
+    m_bitten             = false; // a bite is full pain for one step
 }

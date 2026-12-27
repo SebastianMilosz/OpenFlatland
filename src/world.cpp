@@ -2,6 +2,7 @@
 #include "performance_logger.hpp"
 #include "performance_application_def.hpp"
 #include "const_element_line.hpp"
+#include "mechanism.hpp"
 
 #include <string>
 #include <sstream>
@@ -14,7 +15,10 @@
 
 /*****************************************************************************/
 /**
-  * @brief Ray from a creature to an energy source, only wall lines block it
+  * @brief Ray from a creature to an energy source, the walls and the moving
+  *        parts (gates, doors, sweepers, boulders) block it. Food, plants,
+  *        critters, drifting hazards and creatures do not: the ray ends on the
+  *        source itself
  **
 ******************************************************************************/
 class WallBlockCallback : public b2RayCastCallback
@@ -29,7 +33,10 @@ public:
     {
         const PhysicsBody* physicsBody = static_cast<const PhysicsBody*>( fixture->GetBody()->GetUserData() );
 
-        if ( (fixture->IsSensor() == false) && (dynamic_cast<const ConstElementLine*>( physicsBody ) != nullptr) )
+        const bool wall = (dynamic_cast<const ConstElementLine*>( physicsBody ) != nullptr) ||
+                          (dynamic_cast<const Mechanism*>( physicsBody ) != nullptr);
+
+        if ( (fixture->IsSensor() == false) && wall )
         {
             m_blocked = true;
             return 0.0F; // terminate, one wall is enough
@@ -61,7 +68,10 @@ public:
    bool ReportFixture( b2Fixture* fixture )
    {
       b2Body* body = fixture->GetBody();
-      if (body->GetType() == b2_dynamicBody)
+
+      // Creatures only, boulders are dynamic too
+      if ((body->GetType() == b2_dynamicBody) &&
+          (dynamic_cast<EntityShell*>( static_cast<PhysicsBody*>( body->GetUserData() ) ) != nullptr))
       {
          if ( fixture->TestPoint(m_point) )
          {
@@ -294,6 +304,130 @@ EntityShell* World::MouseDown(const float x, const float y)
 
 /*****************************************************************************/
 /**
+  * @brief Solid fixtures near the place: the box around the circle finds the
+  *        candidates, the distance to their shape decides
+ **
+******************************************************************************/
+bool World::IsFree(const float x, const float y, const float radius) const
+{
+    class SolidCallback : public b2QueryCallback
+    {
+    public:
+        SolidCallback( const b2Vec2& center, const float radius ) :
+            m_center( center ),
+            m_radius( radius ),
+            m_found( false )
+        {
+        }
+
+        bool ReportFixture( b2Fixture* fixture ) override
+        {
+            if ( fixture->IsSensor() == true )
+            {
+                return true;
+            }
+
+            b2CircleShape probe;
+            probe.m_radius = m_radius;
+
+            b2Transform probeTransform;
+            probeTransform.Set( m_center, 0.0F );
+
+            if ( b2TestOverlap( &probe, 0, fixture->GetShape(), 0, probeTransform, fixture->GetBody()->GetTransform() ) )
+            {
+                m_found = true;
+                return false; // one is enough
+            }
+            return true;
+        }
+
+        bool Found() const { return m_found; }
+
+    private:
+        b2Vec2 m_center;
+        float  m_radius;
+        bool   m_found;
+    };
+
+    const b2Vec2 center = PhysicsBody::sDescriptor::Pixels2Meters( b2Vec2( x, y ) );
+    const float  r      = radius * PhysicsBody::sDescriptor::METER_IN_PIXELS;
+
+    b2AABB box;
+    box.lowerBound.Set( center.x - r, center.y - r );
+    box.upperBound.Set( center.x + r, center.y + r );
+
+    SolidCallback callback( center, r );
+    m_World.QueryAABB( &callback, box );
+
+    return ( callback.Found() == false );
+}
+
+/*****************************************************************************/
+/**
+  * @brief Creatures in the box around the circle, the nearest center inside it
+ **
+******************************************************************************/
+bool World::NearestCreature(const float x, const float y, const float radius, sf::Vector2f& position) const
+{
+    class CreatureCallback : public b2QueryCallback
+    {
+    public:
+        CreatureCallback( const b2Vec2& center, const float radius ) :
+            m_center( center ),
+            m_best( radius * radius ),
+            m_found( false )
+        {
+        }
+
+        bool ReportFixture( b2Fixture* fixture ) override
+        {
+            const b2Body* body = fixture->GetBody();
+
+            if ( dynamic_cast<const EntityShell*>( static_cast<const PhysicsBody*>( body->GetUserData() ) ) != nullptr )
+            {
+                const float distance = (body->GetPosition() - m_center).LengthSquared();
+
+                if ( distance < m_best )
+                {
+                    m_best     = distance;
+                    m_position = body->GetPosition();
+                    m_found    = true;
+                }
+            }
+            return true;
+        }
+
+        bool   Found() const { return m_found; }
+        b2Vec2 Position() const { return m_position; }
+
+    private:
+        b2Vec2 m_center;
+        b2Vec2 m_position;
+        float  m_best;
+        bool   m_found;
+    };
+
+    const b2Vec2 center = PhysicsBody::sDescriptor::Pixels2Meters( b2Vec2( x, y ) );
+    const float  r      = radius * PhysicsBody::sDescriptor::METER_IN_PIXELS;
+
+    b2AABB box;
+    box.lowerBound.Set( center.x - r, center.y - r );
+    box.upperBound.Set( center.x + r, center.y + r );
+
+    CreatureCallback callback( center, r );
+    m_World.QueryAABB( &callback, box );
+
+    if ( callback.Found() == false )
+    {
+        return false;
+    }
+
+    position = PhysicsBody::sDescriptor::Meters2SFMLPixels( callback.Position() );
+    return true;
+}
+
+/*****************************************************************************/
+/**
   * @brief
  **
 ******************************************************************************/
@@ -359,7 +493,8 @@ void World::CalculateRays()
 
     for ( b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
     {
-        if ( (BodyIterator->GetType() == b2_dynamicBody) && (BodyIterator->GetUserData() != nullptr) )
+        if ( (BodyIterator->GetType() == b2_dynamicBody) &&
+             (dynamic_cast<Entity*>( static_cast<PhysicsBody*>( BodyIterator->GetUserData() ) ) != nullptr) )
         {
             creatures.push_back( BodyIterator );
         }
@@ -395,14 +530,12 @@ void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool pa
 
     for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
     {
-        if ( BodyIterator->GetType() == b2_staticBody )
-        {
-            const EnergyPoint* point = dynamic_cast<const EnergyPoint*>( static_cast<const PhysicsBody*>( BodyIterator->GetUserData() ) );
+        // Energy points and fruit, fruit moves
+        const PhysicsBody* source = static_cast<const PhysicsBody*>( BodyIterator->GetUserData() );
 
-            if ( ((const EnergyPoint*)nullptr != point) && (point->ScentStrength() > 0.0F) )
-            {
-                sources.push_back( { PhysicsBody::sDescriptor::Meters2Pixels( BodyIterator->GetPosition() ), point->ScentStrength() } );
-            }
+        if ( ((const PhysicsBody*)nullptr != source) && (source->ScentStrength() > 0.0F) )
+        {
+            sources.push_back( { PhysicsBody::sDescriptor::Meters2Pixels( BodyIterator->GetPosition() ), source->ScentStrength() } );
         }
     }
 

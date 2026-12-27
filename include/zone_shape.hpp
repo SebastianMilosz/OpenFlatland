@@ -27,6 +27,8 @@ class ZoneShape : public codeframe::Object
 
         codeframe::Property<int        > Level;
         codeframe::Property<std::string> Corners;   ///< "x;y x;y ...", at least 3
+        codeframe::Property<float      > Hazards;   ///< Hazard coverage of the level multiplied by this, 0 = none
+        codeframe::Property<int        > Plants;    ///< Plants the flora keeps alive in this shape at least
 
         // Corners as points, read again when the text changed
         const std::vector<sf::Vector2f>& GetCorners() const;

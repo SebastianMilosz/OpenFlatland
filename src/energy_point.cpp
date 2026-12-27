@@ -24,6 +24,7 @@ EnergyPoint::EnergyPoint( const std::string& name, const codeframe::Point2D<int>
     m_eaten( false ),
     m_dormantSteps( 0 ),
     m_foodFactor( 1.0F ),
+    m_growFactor( 1.0F ),
     m_appliedPosition( position )
 {
     b2CircleShape* shape = new b2CircleShape();
@@ -144,7 +145,7 @@ void EnergyPoint::synchronize( b2Body& body )
         return;
     }
 
-    Energy = std::min((float)Energy + (float)GrowRate, (float)MaxEnergy);
+    Energy = std::min((float)Energy + (float)GrowRate * m_growFactor, (float)MaxEnergy);
 
     for (b2ContactEdge* edge = body.GetContactList(); edge != nullptr; edge = edge->next)
     {
@@ -158,7 +159,7 @@ void EnergyPoint::synchronize( b2Body& body )
 
         if ((EntityShell*)nullptr != shell)
         {
-            shell->Energy().AddEnergy( TakeEnergy() * m_foodFactor );
+            shell->Energy().AddPlantFood( TakeEnergy() * m_foodFactor );
             break;
         }
     }

@@ -22,9 +22,12 @@ EnvironmentZones::EnvironmentZones( const std::string& name, ObjectNode* parent 
     HazardCoverage( this, "HazardCoverage", 0.03F, cPropertyInfo().Kind( KIND_REAL   ).Description("Part of a level 1 zone covered by hazards, level 0 has none") ),
     HazardGrowth  ( this, "HazardGrowth"  , 1.8F , cPropertyInfo().Kind( KIND_REAL   ).Description("Hazard coverage multiplied by this for every level higher") ),
     HazardDamage  ( this, "HazardDamage"  , 3.0F , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy drained per step inside a hazard of level 1") ),
-    DamageScale   ( this, "DamageScale"   , 2.0F , cPropertyInfo().Kind( KIND_REAL   ).Description("Hazard damage multiplied by this for every level higher") ),
+    DamageScale   ( this, "DamageScale"   , 1.0F , cPropertyInfo().Kind( KIND_REAL   ).Description("Hazard damage multiplied by this for every level higher, 1 = the same damage everywhere (only the number of hazards grows)") ),
     HazardRadius  ( this, "HazardRadius"  , 30   , cPropertyInfo().Kind( KIND_NUMBER ).Description("Hazard size, pixels") ),
     HazardLifetime( this, "HazardLifetime", 1800 , cPropertyInfo().Kind( KIND_NUMBER ).Description("Steps a hazard stays before it moves inside its zone (+-50%), 0 = never moves") ),
+    HazardsDrift  ( this, "HazardsDrift"  , false, cPropertyInfo().Kind( KIND_LOGIC  ).Description("Hazards are solid bodies that wander slowly inside their zone, otherwise still areas that jump now and then") ),
+    DriftSpeed    ( this, "DriftSpeed"    , 0.7F , cPropertyInfo().Kind( KIND_REAL   ).Description("Speed of a drifting hazard [m/s], creatures run 2") ),
+    DriftRadius   ( this, "DriftRadius"   , 14   , cPropertyInfo().Kind( KIND_NUMBER ).Description("Size of a drifting hazard [px], creatures have 15") ),
     m_generator( std::chrono::system_clock::now().time_since_epoch().count() ),
     m_signature( 0U ),
     m_overlay( sf::PrimitiveType::Triangles ),
@@ -109,7 +112,7 @@ std::vector<EnvironmentZones::ShapeInfo> EnvironmentZones::Shapes() const
 
         if (smart_ptr_isValid( shape ) && shape->IsValid())
         {
-            shapes.push_back( { shape, LevelOfShape( *shape ), shape->Area() } );
+            shapes.push_back( { shape, LevelOfShape( *shape ), std::max( shape->Hazards.GetConstValue(), 0.0F ), shape->Area() } );
         }
     }
     return shapes;
@@ -310,6 +313,7 @@ uint64_t EnvironmentZones::Signature() const
     for (const ShapeInfo& info : m_shapes)
     {
         mix( info.level );
+        mix( (uint64_t)std::lround( info.hazards * 100000.0F ) );
         for (const sf::Vector2f& corner : info.shape->GetCorners())
         {
             mix( (uint64_t)(int64_t)corner.x );
@@ -318,6 +322,8 @@ uint64_t EnvironmentZones::Signature() const
     }
 
     mix( (uint64_t)HazardRadius.GetConstValue() );
+    mix( (uint64_t)HazardsDrift.GetConstValue() );
+    mix( (uint64_t)DriftRadius.GetConstValue() );
     mix( (uint64_t)std::lround( HazardCoverage.GetConstValue() * 100000.0F ) );
     mix( (uint64_t)std::lround( HazardGrowth.GetConstValue() * 100000.0F ) );
     return hash;
@@ -446,7 +452,10 @@ void EnvironmentZones::AddHazard( const size_t shapeIndex, const ShapeInfo& info
         return; // shape covered by a higher one
     }
 
-    smart_ptr<Hazard> hazard = smart_ptr<Hazard>( new Hazard( "hazard", position, (float)std::max( (int)HazardRadius, 1 ), info.level ) );
+    const bool  drifting = (bool)HazardsDrift;
+    const float radius   = (float)std::max( drifting ? (int)DriftRadius : (int)HazardRadius, 1 );
+
+    smart_ptr<Hazard> hazard = smart_ptr<Hazard>( new Hazard( "hazard", position, radius, info.level, drifting ) );
     hazard->SetLifeSteps( RandomLife() );
     m_hazards.push_back( { hazard, shapeIndex } );
     signalElementAdd.Emit( hazard );
@@ -523,7 +532,7 @@ void EnvironmentZones::Refresh()
     for (size_t n = 0U; n < m_shapes.size(); n++)
     {
         const ShapeInfo& info     = m_shapes[n];
-        const float      coverage = std::min( LevelScale( std::max( (float)HazardCoverage, 0.0F ), (float)HazardGrowth, info.level ), 1.0F );
+        const float      coverage = std::min( info.hazards * LevelScale( std::max( (float)HazardCoverage, 0.0F ), (float)HazardGrowth, info.level ), 1.0F );
         const uint32_t   wanted   = (uint32_t)std::lround( coverage * info.area / (3.14159265F * radius * radius) );
 
         for (uint32_t k = 0U; (k < wanted) && (total < HAZARDS_MAX); k++, total++)
@@ -550,6 +559,13 @@ void EnvironmentZones::Update( EntityFactory& creatures )
         const uint32_t level = slot.hazard->GetZone();
 
         slot.hazard->SetDamage( LevelScale( std::max( (float)HazardDamage, 0.0F ), (float)DamageScale, level ) );
+
+        if (slot.hazard->IsDrifting() == true)
+        {
+            const Point2D<int>& at = slot.hazard->GetPosition();
+            slot.hazard->Steer( std::max( (float)DriftSpeed, 0.0F ), ZoneOf( (float)at.X(), (float)at.Y() ) == level, m_generator );
+            continue;
+        }
 
         if (((int)HazardLifetime > 0) && (slot.hazard->TickLife() == false) && (slot.shapeIndex < m_shapes.size()))
         {
@@ -578,4 +594,42 @@ void EnvironmentZones::draw( sf::RenderTarget& target, sf::RenderStates states )
 
     target.draw( m_overlay, states );
     target.draw( m_outlines, states );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+const ZoneShape* EnvironmentZones::ShapeAt( const uint32_t index ) const
+{
+    return (index < m_shapes.size()) ? smart_ptr_getRaw( m_shapes[index].shape ) : nullptr;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+bool EnvironmentZones::RandomPointInShapeAt( const uint32_t index, std::mt19937& generator, codeframe::Point2D<int>& point ) const
+{
+    if (index >= m_shapes.size())
+    {
+        return false;
+    }
+    return RandomPointInShape( *m_shapes[index].shape, m_shapes[index].level, generator, point );
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+bool EnvironmentZones::IsInShapeAt( const uint32_t index, const float x, const float y ) const
+{
+    if (index >= m_shapes.size())
+    {
+        return false;
+    }
+    return m_shapes[index].shape->Contains( x, y ) && (ZoneOf( x, y ) == m_shapes[index].level);
 }

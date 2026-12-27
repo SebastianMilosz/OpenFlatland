@@ -79,7 +79,8 @@ void EntityGhost::PrepareNeuralNetworks()
         {
             const float eatReward   = (energy - m_prevEnergy) / REWARD_ENERGY_SCALE;
             const float scentReward = (scent - m_prevScent) * (float)m_scent.RewardGain;
-            const float pain        = std::clamp((damage - m_prevDamage) * (float)Energy().PainGain * m_painScale, 0.0F, 1.0F);
+            const float hurt        = std::clamp((damage - m_prevDamage) * (float)Energy().PainGain * m_painScale, 0.0F, 1.0F);
+            const float pain        = Energy().WasBitten() ? 1.0F : hurt; // a bite hurts fully
 
             reward = std::clamp(std::max(eatReward, 0.0F) + std::max(scentReward, 0.0F), 0.0F, 1.0F) - pain;
         }
@@ -90,6 +91,9 @@ void EntityGhost::PrepareNeuralNetworks()
     }
 
     m_prevScent = scent;
+
+    // Food seeking reflex: scent of both sensors and hunger (a full creature still seeks at half strength)
+    Motion().SetTaxis(m_scent.GetLeft(), m_scent.GetRight(), std::clamp(1.5F - Energy().GetFill(), 0.0F, 1.0F));
 
     m_NeuronEngine.SetReward(reward);
     m_NeuronEngine.SetVisionLength((float)(unsigned int)Vision().RaysSize);

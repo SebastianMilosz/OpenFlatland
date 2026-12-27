@@ -35,6 +35,12 @@ class World : public codeframe::Object, public DrawableObject
 
         EntityShell* MouseDown(const float x, const float y); // picked creature or nullptr
 
+        // No solid body (wall, plant, creature, part) within the radius of the place [px]
+        bool IsFree(const float x, const float y, const float radius) const;
+
+        // Center of the nearest creature within the radius [px], false when there is none
+        bool NearestCreature(const float x, const float y, const float radius, sf::Vector2f& position) const;
+
         // Fast speeds: senses run in parallel even for a few creatures (see SENSES_PARALLEL_CREATURES)
         void SetParallel(const bool parallel) { m_parallel = parallel; }
         void MouseUp(const float x, const float y);

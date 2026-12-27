@@ -19,7 +19,8 @@ EntityVision::EntityVision( codeframe::ObjectNode* parent ) :
     RaysStartingAngle( this, "RaysStartingAngle", -45                   , cPropertyInfo().Kind(KIND_NUMBER).Description("RaysStartingAngle"), nullptr, std::bind(&EntityVision::SetRaysStartingAngle, this, std::placeholders::_1) ),
     RaysEndingAngle  ( this, "RaysEndingAngle"  ,  45                   , cPropertyInfo().Kind(KIND_NUMBER).Description("RaysEndingAngle"), nullptr, std::bind(&EntityVision::SetRaysEndingAngle, this, std::placeholders::_1) ),
     VisionVector     ( this, "VisionVector"     , thrust::host_vector<RayData>(), cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_RAY_DATA).Description("VisionVector"), std::bind(&EntityVision::GetConstVisionVector, this), nullptr, std::bind(&EntityVision::GetVisionVector, this) ),
-    DangerVector     ( this, "DangerVector"     , thrust::host_vector<float>()  , cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Danger seen by every ray, 0..1"), std::bind(&EntityVision::GetConstDangerVector, this), nullptr, std::bind(&EntityVision::GetDangerVector, this) )
+    DangerVector     ( this, "DangerVector"     , thrust::host_vector<float>()  , cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Danger seen by every ray, 0..1"), std::bind(&EntityVision::GetConstDangerVector, this), nullptr, std::bind(&EntityVision::GetDangerVector, this) ),
+    MechanismVector  ( this, "MechanismVector"  , thrust::host_vector<float>()  , cPropertyInfo().Kind(KIND_VECTOR_THRUST_HOST, KIND_REAL).Description("Moving part seen by every ray: boulder 0.25, gate and sweeper 0.5, door 0.75, plate 1"), std::bind(&EntityVision::GetConstMechanismVector, this), nullptr, std::bind(&EntityVision::GetMechanismVector, this) )
 {
 }
 
@@ -36,7 +37,8 @@ EntityVision::EntityVision( const EntityVision& other ) :
     RaysStartingAngle( other.RaysStartingAngle ),
     RaysEndingAngle( other.RaysEndingAngle ),
     VisionVector( other.VisionVector ),
-    DangerVector( other.DangerVector )
+    DangerVector( other.DangerVector ),
+    MechanismVector( other.MechanismVector )
 {
 }
 
@@ -90,6 +92,7 @@ void EntityVision::CastRays(b2World& world, const b2Vec2& p1)
         }
 
         AddRay( EntityVision::Ray( p1, p2, fixture ) );
+        m_mechanismDataVector.push_back( m_rayCastCallback.WasHit() ? m_rayCastCallback.Tag() : 0.0F );
         currentRayAngle += rayAngleStep;
     }
 
@@ -111,6 +114,7 @@ void EntityVision::StartFrame()
     m_visionVector.clear();
     m_visionDataVector.clear();
     m_dangerDataVector.clear();
+    m_mechanismDataVector.clear();
 }
 
 /*****************************************************************************/

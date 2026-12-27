@@ -129,6 +129,7 @@ NeuralPopulation::Pool* NeuralPopulation::CreatePool(const Shape& shape, const s
     desc.inhibitory        = inhibitory.data();
     desc.ports             = ports.data();
     desc.portCount         = static_cast<uint32_t>(ports.size());
+    desc.neighbourRadius   = GROWTH_REACH;
 
     const SnnModelParams params = SnnDefaultModelParams();
     std::unique_ptr<Pool> pool(new Pool());

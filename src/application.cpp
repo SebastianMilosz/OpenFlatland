@@ -31,6 +31,9 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_EnergyPointsFactory("EnergyPointsFactory", this),
     m_Zones("Zones", &m_World),
     m_Probe("Probe", &m_World),
+    m_Mechanisms("Mechanisms", &m_World),
+    m_Flora("Flora", &m_World),
+    m_Fauna("Fauna", &m_World),
     m_EnvironmentEditor(m_ConstElementsFactory, m_EnergyPointsFactory, m_Zones),
     lineCreateState(0)
 {
@@ -73,6 +76,18 @@ Application::Application(std::string name, sf::RenderWindow& window) :
     m_Zones.signalElementDel.connect(&m_World, &World::DelConst);
     m_Zones.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
     m_Zones.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_Mechanisms.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_Mechanisms.signalElementDel.connect(&m_World, &World::DelConst);
+    m_Mechanisms.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
+    m_Mechanisms.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_Flora.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_Flora.signalElementDel.connect(&m_World, &World::DelConst);
+    m_Flora.signalContainerSelectionChanged.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::SetObject);
+    m_Flora.signalContainerObjectDisposed.connect(&m_Widgets.GetPropertyEditorWidget(), &PropertyEditorWidget::OnObjectDisposed);
+    m_Flora.SetSources(&m_World, &m_Zones, &m_EnergyPointsFactory);
+    m_Fauna.signalElementAdd.connect(&m_World, &World::AddConst);
+    m_Fauna.signalElementDel.connect(&m_World, &World::DelConst);
+    m_Fauna.SetSources(&m_World, &m_Zones, &m_Flora);
     m_EnergyPointsFactory.SetZones(&m_Zones);
     m_EntityFactory.SetZones(&m_Zones);
 
@@ -357,12 +372,21 @@ void Application::SimulationStep()
 
     m_World.synchronize();
 
+    // Gates, doors and sweepers get their velocity for the next step
+    m_Mechanisms.Update(STEP_TIME);
+
+    // Fruit eaten or rotten, plants grow, age and spread
+    m_Flora.Update(STEP_TIME);
+
+    // Critters caught or starved, run, graze and multiply
+    m_Fauna.Update(STEP_TIME);
+
     // Eaten points and dead creatures are removed outside of the Box2D step
     m_Zones.Update(m_EntityFactory);
     m_EnergyPointsFactory.Update();
     m_EntityFactory.UpdateLife();
 
-    m_Probe.OnStep(m_EntityFactory, m_EnergyPointsFactory, m_Zones);
+    m_Probe.OnStep(m_EntityFactory, m_EnergyPointsFactory, m_Zones, m_Mechanisms, m_Flora, m_Fauna);
 }
 
 /*****************************************************************************/

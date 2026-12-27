@@ -39,8 +39,11 @@ class EnergyPoint : public ConstElement, public DrawableObject
         void  SetFoodFactor( const float factor ) { m_foodFactor = factor; }
         float GetFoodFactor() const { return m_foodFactor; }
 
+        // Growth per step multiplied by this (season), set by the factory
+        void  SetGrowFactor( const float factor ) { m_growFactor = factor; }
+
         // 0..1, a fuller source smells stronger, a resting or eaten one does not smell
-        float ScentStrength() const;
+        float ScentStrength() const override;
 
     private:
         static constexpr float SENSOR_RADIUS = 10.0F; // pixels
@@ -56,6 +59,7 @@ class EnergyPoint : public ConstElement, public DrawableObject
         bool                     m_eaten;
         int                      m_dormantSteps;
         float                    m_foodFactor;
+        float                    m_growFactor;
         codeframe::Point2D<int>  m_appliedPosition;
 };
 

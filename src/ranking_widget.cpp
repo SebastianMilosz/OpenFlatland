@@ -105,7 +105,7 @@ void RankingWidget::Draw( const char* title, bool* p_open )
     {
         ImGui::TableSetupScrollFreeze( 0, 1 );
         ImGui::TableSetupColumn( "#" );
-        ImGui::TableSetupColumn( "Name" );
+        ImGui::TableSetupColumn( "Type" );
         ImGui::TableSetupColumn( "Fitness" );
         ImGui::TableSetupColumn( "Gen" );
         ImGui::TableSetupColumn( "Energy" );
@@ -140,7 +140,15 @@ void RankingWidget::Draw( const char* title, bool* p_open )
             }
             ImGui::PopID();
 
-            ImGui::TableNextColumn(); ImGui::TextUnformatted( entity.Identity().ObjectName().c_str() );
+            ImGui::TableNextColumn();
+            if ((bool)energy.Predator == true)
+            {
+                ImGui::TextColored( ImVec4( 1.0F, 0.3F, 0.3F, 1.0F ), "Predator" );
+            }
+            else
+            {
+                ImGui::TextUnformatted( "Normal" );
+            }
             ImGui::TableNextColumn(); ImGui::Text( "%.0f", rows[rank].fitness );
             ImGui::TableNextColumn(); ImGui::Text( "%d", (int)entity.Generation );
             ImGui::TableNextColumn(); ImGui::Text( "%.0f", (float)energy.Energy );

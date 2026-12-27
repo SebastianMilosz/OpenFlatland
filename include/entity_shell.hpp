@@ -49,6 +49,7 @@ class EntityShell : public PhysicsBody, public DrawableObject
 
     private:
         static constexpr uint8_t ENERGY_FILL_ALPHA = 180U;
+        static const sf::Color   PREDATOR_COLOR;   ///< Seen by the vision: red over blue, danger signal about 0.5
 
         static sf::Color EnergyColor(const float fill);
 

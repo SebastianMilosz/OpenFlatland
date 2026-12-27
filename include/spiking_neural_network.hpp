@@ -46,6 +46,14 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< float >                            OutputTargetRate;
         codeframe::Property< float >                            OutputThresholdAdaptRate;
         codeframe::Property< float >                            ForgetHalfLife;   ///< Seconds until an unused learned bond is half gone
+        codeframe::Property< float >                            GrowthLengthScale;  ///< Growth gradient: distance [cells] where a partner is half as likely, 0 = all alike
+        codeframe::Property< float >                            GrowthActivityGate; ///< A neuron grows only below this share of its target rate, 0 = always
+        codeframe::Property< float >                            GrowthActivityBias; ///< 0..1, a silent partner is this much less likely
+        codeframe::Property< float >                            PruneWeight;        ///< Synapses lighter than this without a bond are removed, 0 = no pruning
+        codeframe::Property< float >                            PruneChance;        ///< Chance per growth pass that one is removed
+        codeframe::Property< bool >                             UniqueSources;      ///< At most one synapse per source
+        codeframe::Property< float >                            NoiseLevel;         ///< Spontaneous activity: random current per neuron and step
+        codeframe::Property< float >                            GrowthWeightBudget; ///< Growth stops at this sum of synapse weights, 0 = no budget
         codeframe::Property< std::string >                      BrainFile;   ///< .snnb in the brain folder, empty = brain in the vectors above
 
                  SpikingNeuralNetwork(const std::string& name, ObjectNode* parent);

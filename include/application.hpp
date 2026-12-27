@@ -8,6 +8,9 @@
 #include "const_elements_factory.hpp"
 #include "energy_points_factory.hpp"
 #include "environment_zones.hpp"
+#include "environment_mechanisms.hpp"
+#include "environment_flora.hpp"
+#include "environment_fauna.hpp"
 #include "simulation_probe.hpp"
 #include "environment_editor.hpp"
 #include "font_factory.hpp"
@@ -53,6 +56,9 @@ class Application : public codeframe::Object
             EnergyPointsFactory     m_EnergyPointsFactory; // last, configs load children by position
             EnvironmentZones        m_Zones;               // child of the world, after its existing children
             SimulationProbe         m_Probe;               // child of the world, debug records
+            EnvironmentMechanisms   m_Mechanisms;          // child of the world, after the probe: gates, doors, boulders
+            EnvironmentFlora        m_Flora;               // child of the world, after the mechanisms: plants and fruit
+            EnvironmentFauna        m_Fauna;               // child of the world, after the flora: critters
             EnvironmentEditor       m_EnvironmentEditor;   // not a codeframe object, not stored
             const EntityShell*      m_editEntity = nullptr; // creature picked in edit mode, address only
 

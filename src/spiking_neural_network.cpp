@@ -60,6 +60,14 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
     OutputTargetRate  (this, "OutputTargetRate"  , 0.06F, cPropertyInfo().Kind( KIND_REAL ).Description("Firing rate the motor (output) neurons aim for, MotorRateFull = full speed") ),
     OutputThresholdAdaptRate(this, "OutputThresholdAdaptRate", 0.2F, cPropertyInfo().Kind( KIND_REAL ).Description("Threshold change per spike of the motor neurons, how fast a silent motor wakes up") ),
     ForgetHalfLife    (this, "ForgetHalfLife"    , 300.0F, cPropertyInfo().Kind( KIND_REAL ).Description("Seconds until a learned bond nobody rewards is half forgotten, the innate bond is never forgotten") ),
+    GrowthLengthScale (this, "GrowthLengthScale" , 2.0F , cPropertyInfo().Kind( KIND_REAL  ).Description("Growth gradient: a partner at this distance [cells] is half as likely as a near one, far ones rarely. 0 = every neighbour alike") ),
+    GrowthActivityGate(this, "GrowthActivityGate", 0.0F , cPropertyInfo().Kind( KIND_REAL  ).Description("A neuron grows a new synapse only while it fires below this share of its target rate: a quiet neuron seeks input. 0 = always grows") ),
+    GrowthActivityBias(this, "GrowthActivityBias", 0.5F , cPropertyInfo().Kind( KIND_REAL  ).Description("0..1, a partner silent for the last 64 steps is this much less likely: growth follows active cells") ),
+    PruneWeight       (this, "PruneWeight"       , 0.03F, cPropertyInfo().Kind( KIND_REAL  ).Description("A synapse lighter than this without a bond is removed, its slot stays empty. 0 = no pruning") ),
+    PruneChance       (this, "PruneChance"       , 0.1F , cPropertyInfo().Kind( KIND_REAL  ).Description("Chance per growth pass that one such synapse of a neuron is removed") ),
+    UniqueSources     (this, "UniqueSources"     , true , cPropertyInfo().Kind( KIND_LOGIC ).Description("At most one synapse per source neuron or input") ),
+    NoiseLevel        (this, "NoiseLevel"        , 0.5F , cPropertyInfo().Kind( KIND_REAL  ).Description("Spontaneous activity: a random current 0..this per neuron and step. A newborn brain fires and moves without any learned wiring") ),
+    GrowthWeightBudget(this, "GrowthWeightBudget", 3.0F , cPropertyInfo().Kind( KIND_REAL  ).Description("A neuron grows only while the sum of its synapse weights is below this, above it the weakest synapse without a bond is pruned. 0 = no budget") ),
     BrainFile         (this, "BrainFile"         , std::string(""), cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_TEXT ).Description("Brain checkpoint in the brain folder, written when the configuration is saved"),
                         nullptr,
                         [this](std::string value) { this->OnBrainFileLoaded(value); }
@@ -668,6 +676,16 @@ void SpikingNeuralNetwork::SyncParams()
     // Forgetting per growth pass from the half-life: 0.5 = keep^(passes in the half-life)
     const float passes = std::max( (float)ForgetHalfLife, 1.0F ) * STEPS_PER_SECOND / (float)std::max( params.growthPeriod, 1U );
     params.stabilityDecay = 1.0F - std::pow( 0.5F, 1.0F / passes );
+
+    // Sparse growth: gradient, activity, pruning, one synapse per source
+    params.growthLengthScale  = std::max( (float)GrowthLengthScale, 0.0F );
+    params.growthActivityGate = std::max( (float)GrowthActivityGate, 0.0F );
+    params.growthActivityBias = std::clamp( (float)GrowthActivityBias, 0.0F, 1.0F );
+    params.pruneWeight        = std::max( (float)PruneWeight, 0.0F );
+    params.pruneChance        = std::clamp( (float)PruneChance, 0.0F, 1.0F );
+    params.uniqueSources      = ((bool)UniqueSources == true) ? 1U : 0U;
+    params.noiseLevel         = std::max( (float)NoiseLevel, 0.0F );
+    params.growthWeightBudget = std::max( (float)GrowthWeightBudget, 0.0F );
 
     if (std::memcmp(&params, &m_params, sizeof(SnnModelParams)) != 0)
     {

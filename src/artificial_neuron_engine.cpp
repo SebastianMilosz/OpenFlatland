@@ -59,7 +59,8 @@ void ArtificialNeuronEngine::CreateDefaultWiring()
     (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionVector") } ); // own motor command, previous step
     (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionSense") } );  // real movement
     (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Vision.DangerVector") } ); // added to older brains without moving their inputs
-    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Energy.PainVector") } );   // last, also appended
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Energy.PainVector") } );   // appended after the danger sense
+    (void)inputs.Create ( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Vision.MechanismVector") } ); // last, also appended
     (void)outputs.Create( "NeuronLayerVector", "NeuronLayerVectorObj", { codeframe::VariantValue("href", "../../../Motion.MotionVector") } );
 }
 
@@ -249,6 +250,7 @@ std::string ArtificialNeuronEngine::SegmentName(const std::string& link, const b
     if (link.find("MotionSense")  != std::string::npos) { return "Movement"; }
     if (link.find("DangerVector") != std::string::npos) { return "Danger"; }
     if (link.find("PainVector")   != std::string::npos) { return "Pain"; }
+    if (link.find("MechanismVector") != std::string::npos) { return "Mechanism"; }
     if (link.find("MotionVector") != std::string::npos) { return input ? "Motor copy" : "Motor"; }
 
     const std::size_t dot = link.find_last_of('.');

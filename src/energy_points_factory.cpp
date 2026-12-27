@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 using namespace codeframe;
 
@@ -25,6 +26,9 @@ EnergyPointsFactory::EnergyPointsFactory( const std::string& name, ObjectNode* p
     InitialEnergy( this, "InitialEnergy", 10.0F                , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy of a new point") ),
     MaxEnergy    ( this, "MaxEnergy"    , 500.0F               , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy of a fully grown point") ),
     GrowRate     ( this, "GrowRate"     , 0.5F                 , cPropertyInfo().Kind( KIND_REAL    ).Description("Energy added per step") ),
+    SeasonPeriod ( this, "SeasonPeriod" , 600.0F               , cPropertyInfo().Kind( KIND_REAL    ).Description("Seconds of one year: summer, winter and back") ),
+    SeasonDepth  ( this, "SeasonDepth"  , 0.0F                 , cPropertyInfo().Kind( KIND_REAL    ).Description("Growth lost in the middle of winter, 0 = no seasons, 1 = seasonal sources stop growing") ),
+    SeasonLevel  ( this, "SeasonLevel"  , 0                    , cPropertyInfo().Kind( KIND_NUMBER  ).Description("Sources up to this zone level have seasons, deeper ones grow all year (explorers find food in winter)") ),
     m_generator( std::chrono::system_clock::now().time_since_epoch().count() )
 {
 }
@@ -86,6 +90,17 @@ void EnergyPointsFactory::SeedFromDeath( codeframe::Point2D<int> position )
 ******************************************************************************/
 void EnergyPointsFactory::Update()
 {
+    m_seasonSteps++;
+
+    const bool winter = (GetSeasonFactor() < 0.5F);
+
+    if (winter != m_winter)
+    {
+        m_winter = winter;
+        LOGGER( LOG_INFO << (winter ? "Season: winter, sources up to zone level " : "Season: summer, sources up to zone level ")
+                         << (int)SeasonLevel << (winter ? " grow slowly" : " grow again") );
+    }
+
     RemoveEaten();
     Spawn();
     UpdateFoodFactors();
@@ -98,6 +113,8 @@ void EnergyPointsFactory::Update()
 ******************************************************************************/
 void EnergyPointsFactory::UpdateFoodFactors()
 {
+    const float season = GetSeasonFactor();
+
     for (unsigned int n = 0U; n < Count(); n++)
     {
         smart_ptr<EnergyPoint> point = smart_dynamic_pointer_cast<EnergyPoint>( Get( n ) );
@@ -106,6 +123,9 @@ void EnergyPointsFactory::UpdateFoodFactors()
         {
             const Point2D<int>& position = point->Position.GetConstValue();
             point->SetFoodFactor( ((const EnvironmentZones*)nullptr != m_zones) ? m_zones->FoodFactor( (float)position.X(), (float)position.Y() ) : 1.0F );
+
+            const uint32_t level = ((const EnvironmentZones*)nullptr != m_zones) ? m_zones->ZoneOf( (float)position.X(), (float)position.Y() ) : 0U;
+            point->SetGrowFactor( ((int)level <= (int)SeasonLevel) ? season : 1.0F );
         }
     }
 }
@@ -216,4 +236,28 @@ smart_ptr<codeframe::Object> EnergyPointsFactory::Create(
     }
 
     return smart_ptr<codeframe::Object>();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Cosine year starting in summer: 1 in summer, 1 - SeasonDepth in the
+  *        middle of winter
+ **
+******************************************************************************/
+float EnergyPointsFactory::GetSeasonFactor() const
+{
+    static constexpr float TWO_PI         = 6.28318530718F;
+    static constexpr float STEPS_PER_SEC  = 60.0F;
+
+    const float depth = std::clamp( SeasonDepth.GetConstValue(), 0.0F, 1.0F );
+
+    if (depth <= 0.0F)
+    {
+        return 1.0F;
+    }
+
+    const float period = std::max( SeasonPeriod.GetConstValue(), 1.0F ) * STEPS_PER_SEC;
+    const float year   = std::fmod( (float)m_seasonSteps, period ) / period;
+
+    return 1.0F - depth * 0.5F * (1.0F - std::cos( TWO_PI * year ));
 }

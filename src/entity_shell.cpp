@@ -10,6 +10,8 @@
 
 using namespace codeframe;
 
+const sf::Color EntityShell::PREDATOR_COLOR = sf::Color(190, 0, 60);
+
 /*****************************************************************************/
 /**
   * @brief
@@ -135,6 +137,20 @@ void EntityShell::draw(sf::RenderTarget& target, sf::RenderStates states) const
     target.draw(m_vision);
     target.draw(m_motion);
     target.draw(m_triangle);
+
+    // Predator: a red ring around the body
+    if ((bool)m_energy.Predator.GetConstValue() == true)
+    {
+        static constexpr float RING_RADIUS = 18.0F;
+
+        sf::CircleShape ring(RING_RADIUS);
+        ring.setOrigin({RING_RADIUS, RING_RADIUS});
+        ring.setPosition(m_triangle.getPosition());
+        ring.setFillColor(sf::Color::Transparent);
+        ring.setOutlineColor(sf::Color(255, 40, 40));
+        ring.setOutlineThickness(2.5F);
+        target.draw(ring, states);
+    }
 }
 
 /*****************************************************************************/
@@ -159,6 +175,9 @@ void EntityShell::synchronize(b2Body& body)
     m_energy.synchronize(body);
 
     m_triangle.setFillColor(EnergyColor(m_energy.GetFill()));
+
+    // Seen by the others: a predator is red purple (a danger signal of about 0.5), the rest blue
+    SetColor(((bool)m_energy.Predator == true) ? PREDATOR_COLOR : sf::Color::Blue);
 }
 
 /*****************************************************************************/

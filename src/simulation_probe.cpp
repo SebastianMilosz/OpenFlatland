@@ -2,6 +2,9 @@
 #include "entity_factory.hpp"
 #include "energy_points_factory.hpp"
 #include "environment_zones.hpp"
+#include "environment_mechanisms.hpp"
+#include "environment_flora.hpp"
+#include "environment_fauna.hpp"
 
 #include <utilities/LoggerUtilities.h>
 
@@ -107,9 +110,9 @@ bool SimulationProbe::Open()
     }
 
     m_started = std::chrono::steady_clock::now();
-    m_world     << "step,seconds,creatures,zone_counts,food_points,food_energy,hazards,mean_energy,mean_gained,mean_damage\n";
+    m_world     << "step,seconds,creatures,zone_counts,food_points,food_energy,hazards,mean_energy,mean_gained,mean_damage,season,plate_presses,door_openings,doors_open,gates_open,boulders_moved,boulder_resets,plants,fruit,fruit_eaten,fruit_rotten,plants_sprouted,plants_withered,critters,critters_born,critters_hunted,critters_starved\n";
     m_hazards   << "start_step,name,generation,zone,steps,damage,distance_px,forward_cmd,turn_cmd,end\n";
-    m_creatures << "step,name,generation,brain,x,y,zone,energy,gained,damage,meals,age,motor_left,motor_right,motor_forward,danger_seen,food_seen\n";
+    m_creatures << "step,name,generation,brain,x,y,zone,energy,gained,damage,meals,age,motor_left,motor_right,motor_forward,danger_seen,food_seen,predator,prey_gained\n";
     return true;
 }
 
@@ -128,7 +131,7 @@ bool SimulationProbe::WantsQuit() const
   * @brief
  **
 ******************************************************************************/
-void SimulationProbe::OnStep( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones )
+void SimulationProbe::OnStep( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones, EnvironmentMechanisms& mechanisms, EnvironmentFlora& flora, const EnvironmentFauna& fauna )
 {
     m_step++;
 
@@ -156,7 +159,7 @@ void SimulationProbe::OnStep( EntityFactory& creatures, EnergyPointsFactory& foo
         return;
     }
 
-    WriteWorld( creatures, food, zones );
+    WriteWorld( creatures, food, zones, mechanisms, flora, fauna );
     WriteCreatures( creatures, zones );
 }
 
@@ -165,7 +168,7 @@ void SimulationProbe::OnStep( EntityFactory& creatures, EnergyPointsFactory& foo
   * @brief
  **
 ******************************************************************************/
-void SimulationProbe::WriteWorld( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones )
+void SimulationProbe::WriteWorld( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones, EnvironmentMechanisms& mechanisms, EnvironmentFlora& flora, const EnvironmentFauna& fauna )
 {
     uint32_t count  = 0U;
     float    energy = 0.0F;
@@ -209,8 +212,17 @@ void SimulationProbe::WriteWorld( EntityFactory& creatures, EnergyPointsFactory&
 
     const float seconds = std::chrono::duration<float>( std::chrono::steady_clock::now() - m_started ).count();
 
+    const EnvironmentMechanisms::Statistics parts = mechanisms.GetStatistics();
+    const EnvironmentFlora::Statistics      plants = flora.GetStatistics();
+    const EnvironmentFauna::Statistics      prey   = fauna.GetStatistics();
+
     m_world << m_step << ',' << seconds << ',' << count << ',' << zoneCounts << ',' << points << ',' << foodEnergy << ','
-            << zones.GetHazardCount() << ',' << energy / divisor << ',' << gained / divisor << ',' << damage / divisor << '\n';
+            << zones.GetHazardCount() << ',' << energy / divisor << ',' << gained / divisor << ',' << damage / divisor << ','
+            << food.GetSeasonFactor() << ',' << parts.platePresses << ',' << parts.doorOpenings << ',' << parts.doorsOpen << ',' << parts.gatesOpen << ','
+            << parts.bouldersMoved << ',' << parts.boulderResets << ','
+            << plants.plants << ',' << plants.fruit << ',' << plants.fruitEaten << ',' << plants.fruitRotten << ','
+            << plants.sprouted << ',' << plants.withered << ','
+            << prey.critters << ',' << prey.born << ',' << prey.hunted << ',' << prey.starved << '\n';
     m_world.flush();
 }
 
@@ -257,7 +269,7 @@ void SimulationProbe::WriteCreatures( EntityFactory& creatures, const Environmen
                     << energy.GetDamageTaken() << ',' << energy.GetMeals() << ',' << energy.GetAgeSteps() << ','
                     << ((motors.size() > 0U) ? motors[0] : 0.0F) << ',' << ((motors.size() > 1U) ? motors[1] : 0.0F) << ','
                     << ((motors.size() > 2U) ? motors[2] : 0.0F) << ','
-                    << dangerSeen << ',' << foodSeen << '\n';
+                    << dangerSeen << ',' << foodSeen << ',' << (((bool)energy.Predator == true) ? 1 : 0) << ',' << energy.GetPreyGained() << '\n';
     }
     m_creatures.flush();
 }

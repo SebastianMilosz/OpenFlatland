@@ -28,6 +28,8 @@ class EntityScent : public PhysicsBody
 
         void  SetScent(const float left, const float right);
         float GetTotal() const;
+        float GetLeft() const;
+        float GetRight() const;
 
         void synchronize( b2Body& body ) override;
 

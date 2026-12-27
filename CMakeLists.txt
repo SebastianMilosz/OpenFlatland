@@ -46,6 +46,13 @@ set(OpenFlatland_AppSRC
     src/energy_points_factory.cpp
     src/environment_editor.cpp
     src/environment_zones.cpp
+    src/environment_mechanisms.cpp
+    src/mechanism.cpp
+    src/environment_flora.cpp
+    src/plant.cpp
+    src/fruit.cpp
+    src/environment_fauna.cpp
+    src/critter.cpp
     src/hazard.cpp
     src/zone_shape.cpp
     src/simulation_probe.cpp

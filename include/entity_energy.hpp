@@ -17,6 +17,7 @@ class EntityEnergy : public PhysicsBody
         codeframe::Property<float> Metabolism;
         codeframe::Property<float> FullEnergy;
         codeframe::Property<float> PainGain;
+        codeframe::Property<bool > Predator;
         codeframe::Property< thrust::host_vector<float> > EnergyVector;
         codeframe::Property< thrust::host_vector<float> > PainVector;  ///< Pain sense 0..1, hazard damage of the last step
 
@@ -42,8 +43,21 @@ class EntityEnergy : public PhysicsBody
         // Eating, counted for the life statistics
         void AddEnergy(const float energy);
 
-        // Hazard damage, not a meal
-        void Drain(const float energy);
+        // Hazard or predator damage, not a meal. The energy really taken (not more than there is)
+        float Drain(const float energy);
+
+        // Energy taken from prey by a predator: gained, but not a meal
+        void Absorb(const float energy);
+
+        // Plant food (fruit, food points): a predator digests only a share of it
+        void AddPlantFood(const float energy) { AddEnergy(energy * m_plantShare); }
+        void SetPlantShare(const float share) { m_plantShare = share; }
+
+        float GetPreyGained() const { return m_preyGained; }
+
+        // Bitten by a predator: full pain this step, whatever the drain
+        float Bite(const float energy) { m_bitten = true; return Drain(energy); }
+        bool  WasBitten() const { return m_bitten; }
 
         uint32_t GetAgeSteps()     const { return m_ageSteps; }
         uint32_t GetMeals()        const { return m_meals; }
@@ -60,6 +74,9 @@ class EntityEnergy : public PhysicsBody
         uint32_t                   m_meals;
         float                      m_energyGained;
         float                      m_damageTaken;
+        float                      m_preyGained = 0.0F;
+        float                      m_plantShare = 1.0F;
+        bool                       m_bitten     = false;
         float                      m_damageAtSync;   ///< Damage total at the last synchronize, for the pain sense
 };
 

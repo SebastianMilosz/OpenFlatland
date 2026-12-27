@@ -44,6 +44,9 @@ class EnvironmentZones : public codeframe::ObjectContainer, public DrawableObjec
         codeframe::Property<float> DamageScale;
         codeframe::Property<int  > HazardRadius;
         codeframe::Property<int  > HazardLifetime;
+        codeframe::Property<bool > HazardsDrift;
+        codeframe::Property<float> DriftSpeed;
+        codeframe::Property<int  > DriftRadius;
 
         // New shape: a square of the level around the point
         smart_ptr<ZoneShape> CreateShape( const sf::Vector2f& center, const int level );
@@ -63,6 +66,13 @@ class EnvironmentZones : public codeframe::ObjectContainer, public DrawableObjec
 
         // Uniform by area over the shapes of one level, false when there is none
         bool RandomPointOfLevel( const uint32_t level, std::mt19937& generator, codeframe::Point2D<int>& point ) const;
+
+        // Valid shapes read by the last Refresh, a place inside one of them (where its level counts)
+        uint32_t ShapeCount() const { return (uint32_t)m_shapes.size(); }
+        const ZoneShape* ShapeAt( const uint32_t index ) const;
+        bool RandomPointInShapeAt( const uint32_t index, std::mt19937& generator, codeframe::Point2D<int>& point ) const;
+        // The place is inside the shape and the level of the shape counts there
+        bool IsInShapeAt( const uint32_t index, const float x, const float y ) const;
 
         // Shapes read again, tint and hazards placed again when they changed. Every
         // frame (editing while paused) and by Update
@@ -99,6 +109,7 @@ class EnvironmentZones : public codeframe::ObjectContainer, public DrawableObjec
         {
             smart_ptr<ZoneShape> shape;
             uint32_t             level;
+            float                hazards;   ///< Coverage multiplier of the shape
             float                area;
         };
 

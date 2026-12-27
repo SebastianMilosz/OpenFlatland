@@ -38,6 +38,9 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
         codeframe::Property<float                  > InitialEnergy;
         codeframe::Property<float                  > MaxEnergy;
         codeframe::Property<float                  > GrowRate;
+        codeframe::Property<float                  > SeasonPeriod;
+        codeframe::Property<float                  > SeasonDepth;
+        codeframe::Property<int                    > SeasonLevel;
 
         // Manually placed sources are permanent, randomly spawned ones are removed when eaten
         smart_ptr<EnergyPoint> CreatePoint( const codeframe::Point2D<int>& position, const bool permanent = true );
@@ -50,6 +53,9 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
         void SetZones( const EnvironmentZones* zones ) { m_zones = zones; }
 
         void Update();
+
+        // Growth multiplier of the seasonal sources now, 1 summer .. 1 - SeasonDepth winter
+        float GetSeasonFactor() const;
 
         // A starved creature leaves an energy source where it died
         void SeedFromDeath( codeframe::Point2D<int> position );
@@ -72,6 +78,8 @@ class EnergyPointsFactory : public codeframe::ObjectContainer
 
         std::mt19937             m_generator;
         const EnvironmentZones*  m_zones = nullptr;
+        uint64_t                 m_seasonSteps = 0U;
+        bool                     m_winter      = false;
 };
 
 #endif // ENERGY_POINTS_FACTORY_HPP_INCLUDED

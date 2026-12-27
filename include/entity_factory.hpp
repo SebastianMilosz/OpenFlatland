@@ -47,6 +47,16 @@ class EntityFactory : public codeframe::ObjectContainer
         codeframe::Property<float> MaxForwardSpeed;
         codeframe::Property<float> MaxRotationSpeed;
 
+        // Predators: creatures with the predator gene drain the others they touch
+        codeframe::Property<float> PredatorDrain;
+        codeframe::Property<float> PredatorGain;
+        codeframe::Property<float> PredatorChance;
+        codeframe::Property<float> PredatorPlantShare;
+        codeframe::Property<float> PredatorUpkeep;
+        codeframe::Property<float> GuardPredatorShare;
+        codeframe::Property<float> EscapeTime;
+        codeframe::Property<float> EscapeSprint;
+
         smart_ptr<Entity> Create( int x, int y, int z );
 
         // Removes the physics body before the object, used by every delete path
@@ -90,6 +100,7 @@ class EntityFactory : public codeframe::ObjectContainer
                 SCALE,      ///< Multiplicative noise within minValue..maxValue (Mutate)
                 ANGLE,      ///< Additive degrees, vision field of view (MutateGenome)
                 STEP,       ///< Brain size: one size step up or down with BrainSizeChance (MutateGenome)
+                TOGGLE,     ///< On or off (0 or 1), flips with PredatorChance (MutateGenome)
                 NONE        ///< Not inherited yet, every creature has the default
             };
 
@@ -123,9 +134,11 @@ class EntityFactory : public codeframe::ObjectContainer
         static constexpr int   BRAIN_SIDE_MAX  = 48;
         static constexpr int   BRAIN_SIDE_STEP = 8;
         static constexpr float CLEAR_CHANCE    = 0.02F; ///< Share of unconsolidated synapses cleared in a child
+        static constexpr float STEPS_PER_SECOND = 60.0F; ///< Simulation steps in one simulated second
 
         void Reproduce();
         void GuardPopulation();
+        void Hunt();
         void RememberIfFittest( smart_ptr<Entity> entity, const codeframe::Point2D<int>& position );
 
         smart_ptr<Entity> CreateChild( Entity& parent, const codeframe::Point2D<int>& position, const float energy );
@@ -147,8 +160,11 @@ class EntityFactory : public codeframe::ObjectContainer
         };
 
         static constexpr size_t HALL_OF_FAME = 8U;
+        static constexpr size_t HALL_PREY     = 0U;
+        static constexpr size_t HALL_PREDATOR = 1U;
 
-        std::vector<Fame>       m_hallOfFame;
+        // Prey and predators apart: energy taken from prey must not crowd the prey out of the hall
+        std::vector<Fame>       m_hallOfFame[2];
         const EnvironmentZones* m_zones = nullptr;
 };
 

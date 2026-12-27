@@ -23,9 +23,17 @@ class EntityMotion : public PhysicsBody
         codeframe::Property<float> MotorRateFull;
         codeframe::Property< thrust::host_vector<float> > MotionSense;
         codeframe::Property<float> WithdrawalReflex;
+        codeframe::Property<float> ScentTaxis;
+
+        // Food seeking reflex input, set before synchronize: scent of both sensors and hunger 0..1
+        void SetTaxis( const float left, const float right, const float hunger ) { m_scentLeft = left; m_scentRight = right; m_hunger = hunger; }
 
         // Pain of the last step 0..1, set before synchronize: any pain starts the withdrawal reflex
         void SetPain( const float pain ) { m_pain = pain; }
+
+        // Bitten: flight reflex, runs away from the attacker for some steps, faster than normal.
+        // Away is the direction [m] from the attacker to this creature
+        void Startle( const b2Vec2& away, const int steps, const float sprint );
 
         void synchronize( b2Body& body ) override;
 
@@ -43,9 +51,31 @@ class EntityMotion : public PhysicsBody
         static constexpr uint32_t MOTOR_FORWARD    = 2U;
         static constexpr uint32_t MOTOR_CNT        = 3U;
 
-        float m_velocityRotationPrew;
-        float m_velocityForwardPrew;
-        float m_pain;
+        static constexpr float FLIGHT_TURN_GAIN = 10.0F;  ///< 1/s, how fast the body turns to the flight direction
+        static constexpr float SCENT_NOTICED    = 0.001F; ///< Scent sum below this: nothing to follow
+        static constexpr float TAXIS_TURN_GAIN  = 8.0F;   ///< The two sensors are close, a small scent difference must turn the body clearly
+        static constexpr int   RUN_STEPS_MIN    = 90;     ///< Search without scent: straight run 1.5 .. 4 s
+        static constexpr int   RUN_STEPS_MAX    = 240;
+        static constexpr int   TUMBLE_STEPS_MIN = 15;     ///< then a turn 0.25 .. 0.75 s in a random direction
+        static constexpr int   TUMBLE_STEPS_MAX = 45;
+
+        // Next value of the search rhythm, own small generator per creature
+        uint32_t NextRandom();
+        int      RandomSteps( const int minSteps, const int maxSteps );
+
+        float  m_velocityRotationPrew;
+        float  m_velocityForwardPrew;
+        float  m_pain;
+        float  m_scentLeft    = 0.0F;
+        float  m_scentRight   = 0.0F;
+        float  m_hunger       = 0.0F;
+        uint32_t m_random     = 0U;   ///< Search rhythm generator state, 0 = not seeded yet
+        int      m_runSteps   = 0;    ///< Steps left of the straight run
+        int      m_tumbleSteps = 0;   ///< Steps left of the turn
+        float    m_tumbleTurn = 0.0F; ///< -1 or 1
+        int    m_startleSteps = 0;
+        b2Vec2 m_away         = b2Vec2( 0.0F, 0.0F );
+        float  m_sprint       = 1.0F;
 };
 
 #endif // ENTITY_MOTION_HPP

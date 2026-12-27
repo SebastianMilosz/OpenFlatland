@@ -23,18 +23,26 @@ EntityFactory::EntityFactory( const std::string& name, ObjectNode* parent ) :
     ObjectContainer( name, parent ),
     InitialEnergy  ( this, "InitialEnergy"  , 1000.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Starting energy of a creature") ),
     Reproduction   ( this, "Reproduction"   , true   , cPropertyInfo().Kind( KIND_LOGIC  ).Description("Creatures with enough energy split into two") ),
-    ReproduceEnergy( this, "ReproduceEnergy", 1500.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Energy at which a creature splits, each half gets half") ),
+    ReproduceEnergy( this, "ReproduceEnergy", 1200.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Energy at which a creature splits, each half gets half") ),
     MutationRate   ( this, "MutationRate"   , 0.1F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Strength of mutations in a child, 0 = exact copy") ),
     MinPopulation  ( this, "MinPopulation"  , 10     , cPropertyInfo().Kind( KIND_NUMBER ).Description("Below this, children of the best creatures so far are added in the safe zone (level 0)") ),
     MaxPopulation  ( this, "MaxPopulation"  , 100    , cPropertyInfo().Kind( KIND_NUMBER ).Description("No reproduction above this population") ),
     BrainSize      ( this, "BrainSize"      , Point2D<unsigned int>( 32U, 32U ), cPropertyInfo().Kind( KIND_2DPOINT, KIND_NUMBER ).Description("Neuron grid of creatures made from scratch (Add Node), children inherit the size of their parent") ),
     BrainSizeChance( this, "BrainSizeChance", 0.05F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Chance that the brain of a child is one size larger or smaller (8 neurons per side, 16..48)") ),
-    BrainCost      ( this, "BrainCost"      , 0.02F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy a brain uses per step for every 1000 neurons, a large brain must pay for itself") ),
+    BrainCost      ( this, "BrainCost"      , 0.01F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy a brain uses per step for every 1000 neurons, a large brain must pay for itself") ),
     PainScale      ( this, "PainScale"      , 3.0F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Pain multiplier of all creatures, on top of their pain gain gene") ),
     InnateRetain   ( this, "InnateRetain"   , 0.9F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Share of the inherited (innate) bond a child keeps, below 1 an instinct nobody uses fades over generations") ),
     InnateTransfer ( this, "InnateTransfer" , 0.1F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Share of what the parent learned that becomes innate in the child. With 1 - InnateRetain the innate bond is the average of what the ancestors learned") ),
     MaxForwardSpeed ( this, "MaxForwardSpeed" , 2.0F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Forward speed of every creature at full motor rate [m/s], not inherited") ),
     MaxRotationSpeed( this, "MaxRotationSpeed", 180.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Rotation speed of every creature at full motor rate [deg/s], not inherited") ),
+    PredatorDrain   ( this, "PredatorDrain"   , 1.5F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy a predator drains per step from every other creature it touches (not from predators)") ),
+    PredatorGain    ( this, "PredatorGain"    , 0.5F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Share of the drained energy the predator gets, the rest is lost") ),
+    PredatorChance  ( this, "PredatorChance"  , 0.02F , cPropertyInfo().Kind( KIND_REAL   ).Description("Chance that a child is born a predator when its parent is not, or the other way round") ),
+    PredatorPlantShare( this, "PredatorPlantShare", 0.25F, cPropertyInfo().Kind( KIND_REAL ).Description("Share of the energy of fruit and food points a predator gets, it lives from hunting. Critters are meat, full value") ),
+    PredatorUpkeep  ( this, "PredatorUpkeep"  , 0.05F , cPropertyInfo().Kind( KIND_REAL   ).Description("Extra energy a predator uses every step: a hunter that catches nothing starves") ),
+    GuardPredatorShare( this, "GuardPredatorShare", 0.15F, cPropertyInfo().Kind( KIND_REAL ).Description("The extinction guard adds predators only while they are less than this share, otherwise the best prey") ),
+    EscapeTime      ( this, "EscapeTime"      , 1.0F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Seconds a bitten creature runs away from the predator (flight reflex)") ),
+    EscapeSprint    ( this, "EscapeSprint"    , 1.3F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Speed of the flight relative to the normal speed, faster than the hunter") ),
     m_generator( std::random_device()() )
 {
     //ctor
@@ -79,6 +87,9 @@ void EntityFactory::UpdateLife()
             motion.MaxRotation = (float)MaxRotationSpeed;
         }
 
+        // A predator digests plant food badly
+        energy.SetPlantShare( ((bool)energy.Predator == true) ? std::clamp( (float)PredatorPlantShare, 0.0F, 1.0F ) : 1.0F );
+
         // Thinking costs energy, more neurons more energy
         if ( energy.IsInitialized() == true )
         {
@@ -86,6 +97,12 @@ void EntityFactory::UpdateLife()
             const float                  neurons = (float)(grid.X() * grid.Y());
 
             energy.Energy = std::max( (float)energy.Energy - std::max( (float)BrainCost, 0.0F ) * neurons / 1000.0F, 0.0F );
+
+            // The hunter body costs extra
+            if ( (bool)energy.Predator == true )
+            {
+                energy.Energy = std::max( (float)energy.Energy - std::max( (float)PredatorUpkeep, 0.0F ), 0.0F );
+            }
         }
 
         if ( energy.IsInitialized() == false )
@@ -106,6 +123,7 @@ void EntityFactory::UpdateLife()
                 entity->GetEngine().EnsureVectorInput( "../../../Motion.MotionSense" );
                 entity->GetEngine().EnsureVectorInput( "../../../Vision.DangerVector" ); // appended, learned inputs keep their positions
                 entity->GetEngine().EnsureVectorInput( "../../../Energy.PainVector" );   // appended after the danger sense
+                entity->GetEngine().EnsureVectorInput( "../../../Vision.MechanismVector" ); // appended after the pain sense
             }
         }
         else if ( energy.IsDepleted() == true )
@@ -126,8 +144,60 @@ void EntityFactory::UpdateLife()
         }
     }
 
+    Hunt();
     Reproduce();
     GuardPopulation();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Predators drain the other creatures they touch. The prey loses the
+  *        energy like in a hazard (it feels pain), the predator gets a share.
+  *        Predators do not drain each other
+ **
+******************************************************************************/
+void EntityFactory::Hunt()
+{
+    const float drain = std::max( (float)PredatorDrain, 0.0F );
+    const float gain  = std::clamp( (float)PredatorGain, 0.0F, 1.0F );
+
+    if ( drain <= 0.0F )
+    {
+        return;
+    }
+
+    for ( unsigned int n = 0U; n < Count(); n++ )
+    {
+        smart_ptr<Entity> hunter = smart_dynamic_pointer_cast<Entity>( Get( n ) );
+
+        if ( (smart_ptr_isValid( hunter ) == false) || ((bool)hunter->Energy().Predator == false) ||
+             (hunter->Energy().IsInitialized() == false) || ((b2Body*)nullptr == hunter->GetDescriptor().Body) )
+        {
+            continue;
+        }
+
+        for ( b2ContactEdge* edge = hunter->GetDescriptor().Body->GetContactList(); edge != nullptr; edge = edge->next )
+        {
+            if ( edge->contact->IsTouching() == false )
+            {
+                continue;
+            }
+
+            EntityShell* prey = dynamic_cast<EntityShell*>( static_cast<PhysicsBody*>( edge->other->GetUserData() ) );
+
+            if ( ((EntityShell*)nullptr == prey) || ((bool)prey->Energy().Predator == true) )
+            {
+                continue;
+            }
+
+            hunter->Energy().Absorb( gain * prey->Energy().Bite( drain ) );
+
+            // Fight or flight: the bitten one runs away from the hunter, faster for a moment
+            const b2Vec2 away = edge->other->GetPosition() - hunter->GetDescriptor().Body->GetPosition();
+            prey->Motion().Startle( away, (int)std::lround( std::max( (float)EscapeTime, 0.0F ) * STEPS_PER_SECOND ),
+                                    std::max( (float)EscapeSprint, 1.0F ) );
+        }
+    }
 }
 
 /*****************************************************************************/
@@ -185,31 +255,32 @@ unsigned int EntityFactory::ValidCount()
 ******************************************************************************/
 void EntityFactory::RememberIfFittest( smart_ptr<Entity> entity, const Point2D<int>& position )
 {
-    const float fitness = Fitness( *entity );
+    const float        fitness = Fitness( *entity );
+    std::vector<Fame>& hall    = m_hallOfFame[((bool)entity->Energy().Predator == true) ? HALL_PREDATOR : HALL_PREY];
 
     // A creature already in the hall is updated, it keeps gaining while alive
-    auto known = std::find_if( m_hallOfFame.begin(), m_hallOfFame.end(),
+    auto known = std::find_if( hall.begin(), hall.end(),
                                [&entity]( const Fame& fame ) { return smart_ptr_getRaw( fame.entity ) == smart_ptr_getRaw( entity ); } );
 
-    if ( known != m_hallOfFame.end() )
+    if ( known != hall.end() )
     {
         known->fitness  = std::max( known->fitness, fitness );
         known->position = position;
     }
-    else if ( (m_hallOfFame.size() < HALL_OF_FAME) || (fitness > m_hallOfFame.back().fitness) )
+    else if ( (hall.size() < HALL_OF_FAME) || (fitness > hall.back().fitness) )
     {
-        if ( m_hallOfFame.size() >= HALL_OF_FAME )
+        if ( hall.size() >= HALL_OF_FAME )
         {
-            m_hallOfFame.pop_back();
+            hall.pop_back();
         }
-        m_hallOfFame.push_back( { entity, fitness, position } );
+        hall.push_back( { entity, fitness, position } );
     }
     else
     {
         return;
     }
 
-    std::sort( m_hallOfFame.begin(), m_hallOfFame.end(), []( const Fame& a, const Fame& b ) { return a.fitness > b.fitness; } );
+    std::sort( hall.begin(), hall.end(), []( const Fame& a, const Fame& b ) { return a.fitness > b.fitness; } );
 }
 
 /*****************************************************************************/
@@ -266,29 +337,45 @@ void EntityFactory::GuardPopulation()
     }
 
     // Living creatures may beat the remembered ones
+    unsigned int living    = 0U;
+    unsigned int predators = 0U;
+
     for ( unsigned int n = 0U; n < Count(); n++ )
     {
         smart_ptr<Entity> entity = smart_dynamic_pointer_cast<Entity>( Get( n ) );
 
         if ( smart_ptr_isValid( entity ) && entity->Energy().IsInitialized() )
         {
+            living++;
+            predators += ((bool)entity->Energy().Predator == true) ? 1U : 0U;
             RememberIfFittest( entity, PositionOf( *entity ) );
         }
     }
 
-    if ( m_hallOfFame.empty() )
+    // A predator only while their share stays below GuardPredatorShare, otherwise prey
+    const float share        = std::clamp( (float)GuardPredatorShare, 0.0F, 1.0F );
+    const bool  roomForHunter = ((float)(predators + 1U) <= share * (float)(living + 1U));
+    size_t      kind          = roomForHunter ? HALL_PREDATOR : HALL_PREY;
+
+    if ( m_hallOfFame[kind].empty() )
+    {
+        kind = (kind == HALL_PREDATOR) ? HALL_PREY : HALL_PREDATOR;
+    }
+    if ( m_hallOfFame[kind].empty() )
     {
         return;
     }
 
+    std::vector<Fame>& hall = m_hallOfFame[kind];
+
     // Parent from the hall of fame, the better ones more often (rank weights 8, 7 .. 1)
     std::vector<float> weights;
-    for ( size_t rank = 0U; rank < m_hallOfFame.size(); rank++ )
+    for ( size_t rank = 0U; rank < hall.size(); rank++ )
     {
-        weights.push_back( (float)(m_hallOfFame.size() - rank) );
+        weights.push_back( (float)(hall.size() - rank) );
     }
     std::discrete_distribution<size_t> pick( weights.begin(), weights.end() );
-    Fame& parent = m_hallOfFame[pick( m_generator )];
+    Fame& parent = hall[pick( m_generator )];
 
     // Born in the safe zone, otherwise where the parent is or died. One per step
     Point2D<int> position;
@@ -300,7 +387,13 @@ void EntityFactory::GuardPopulation()
         position = alive ? PositionOf( *parent.entity ) : parent.position;
     }
 
-    (void)CreateChild( *parent.entity, position, (float)InitialEnergy );
+    smart_ptr<Entity> child = CreateChild( *parent.entity, position, (float)InitialEnergy );
+
+    // No prey left to learn from: the child of a hunter is born as prey when hunters are enough
+    if ( smart_ptr_isValid( child ) && ((bool)child->Energy().Predator == true) && (roomForHunter == false) )
+    {
+        child->Energy().Predator = false;
+    }
 }
 
 /*****************************************************************************/
@@ -417,7 +510,13 @@ const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
           [](Entity& e, const float v) { e.Motion().MotorRateFull = v; } },
         { "Withdrawal"      , "Body"  , "Built-in escape: while in pain the forward command is at least this, 0 = none", 0.0F, 1.0F, false, M::SCALE,
           [](Entity& e) { return (float)e.Motion().WithdrawalReflex; },
-          [](Entity& e, const float v) { e.Motion().WithdrawalReflex = v; } }
+          [](Entity& e, const float v) { e.Motion().WithdrawalReflex = v; } },
+        { "Scent taxis"     , "Body"  , "Built-in food seeking: a hungry creature turns to the stronger scent and moves on, 0 = none", 0.0F, 1.0F, false, M::SCALE,
+          [](Entity& e) { return (float)e.Motion().ScentTaxis; },
+          [](Entity& e, const float v) { e.Motion().ScentTaxis = v; } },
+        { "Predator"        , "Body"  , "1 = hunter: drains energy from the other creatures it touches, red ring. Flips with PredatorChance", 0.0F, 1.0F, false, M::TOGGLE,
+          [](Entity& e) { return ((bool)e.Energy().Predator == true) ? 1.0F : 0.0F; },
+          [](Entity& e, const float v) { e.Energy().Predator = (v >= 0.5F); } }
     };
 
     return GENES;
@@ -469,6 +568,15 @@ void EntityFactory::MutateGenome( Entity& child, Entity& parent )
                 value += ( chance( m_generator ) < 0.5F ) ? -(float)BRAIN_SIDE_STEP : (float)BRAIN_SIDE_STEP;
             }
             gene.set( child, std::clamp( value, gene.minValue, gene.maxValue ) );
+        }
+        else if ( gene.mutation == Gene::Mutation::TOGGLE )
+        {
+            // Mostly as the parent, rarely the other way
+            std::uniform_real_distribution<float> chance( 0.0F, 1.0F );
+            const bool on   = ( gene.get( parent ) >= 0.5F );
+            const bool flip = ( chance( m_generator ) < std::clamp( (float)PredatorChance, 0.0F, 1.0F ) );
+
+            gene.set( child, (on != flip) ? 1.0F : 0.0F );
         }
     }
 
@@ -677,7 +785,8 @@ std::string EntityFactory::ExportBrain( Entity& entity, const std::string& direc
         { "scent.sensor_distance"  , std::to_string( (float)entity.Scent().SensorDistance ) },
         { "scent.sensor_angle"     , std::to_string( (float)entity.Scent().SensorAngle ) },
         { "input_encoding"         , "fixed, clamped to 0..1: vision per ray (distance / ray_length, food = (G - max(R,B)) / 255 of the hit RGB), "
-                                                           "energy fill 0..1, scent 0..1, motor copy 0..1, movement (v + 1) / 2 of -1..1; outputs are rates 0..1" }
+                                                           "energy fill 0..1, scent 0..1, motor copy 0..1, movement (v + 1) / 2 of -1..1, danger per ray 0..1, pain 0..1, "
+                                                           "mechanism per ray (boulder 0.25, gate and sweeper 0.5, door 0.75, plate 1); outputs are rates 0..1" }
     };
 
     if ( entity.GetEngine().GetNetwork().ExportBrain( path, provenance ) == false )
@@ -697,8 +806,17 @@ std::string EntityFactory::ExportBrain( Entity& entity, const std::string& direc
 ******************************************************************************/
 std::string EntityFactory::ExportBest( const std::string& directory )
 {
-    smart_ptr<Entity> best        = m_hallOfFame.empty() ? smart_ptr<Entity>( nullptr ) : m_hallOfFame.front().entity;
-    float             bestFitness = m_hallOfFame.empty() ? -1.0F : m_hallOfFame.front().fitness;
+    smart_ptr<Entity> best        = smart_ptr<Entity>( nullptr );
+    float             bestFitness = -1.0F;
+
+    for ( const std::vector<Fame>& hall : m_hallOfFame )
+    {
+        if ( (hall.empty() == false) && (hall.front().fitness > bestFitness) )
+        {
+            best        = hall.front().entity;
+            bestFitness = hall.front().fitness;
+        }
+    }
 
     for ( unsigned int n = 0U; n < Count(); n++ )
     {

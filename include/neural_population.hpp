@@ -140,6 +140,7 @@ class NeuralPopulation
 
     private:
         static constexpr uint32_t POOL_CAPACITY     = 64U;
+        static constexpr float    GROWTH_REACH      = 6.0F;   ///< New synapses up to this distance [cells], the growth gradient makes far ones rare
         static constexpr uint64_t PARALLEL_SYNAPSES = 2000000U;  ///< From here all threads at any speed
 
         NeuralPopulation();

@@ -66,6 +66,12 @@ class PhysicsBody : public codeframe::Object
 
         virtual void synchronize( b2Body& body ) = 0;
 
+        // Kind of moving part seen by a vision ray, 0 for everything that is not one
+        virtual float VisionTag() const { return 0.0F; }
+
+        // Food smell 0..1 spread around the body, 0 for everything that is not food
+        virtual float ScentStrength() const { return 0.0F; }
+
         sDescriptor& GetDescriptor();
 
     protected:

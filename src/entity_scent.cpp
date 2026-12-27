@@ -59,3 +59,25 @@ float EntityScent::GetTotal() const
 void EntityScent::synchronize( b2Body& body )
 {
 }
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+float EntityScent::GetLeft() const
+{
+    const thrust::host_vector<float>& scent = ScentVector.GetConstValue();
+    return (scent.size() == SENSOR_CNT) ? scent[SENSOR_LEFT] : 0.0F;
+}
+
+/*****************************************************************************/
+/**
+  * @brief
+ **
+******************************************************************************/
+float EntityScent::GetRight() const
+{
+    const thrust::host_vector<float>& scent = ScentVector.GetConstValue();
+    return (scent.size() == SENSOR_CNT) ? scent[SENSOR_RIGHT] : 0.0F;
+}

@@ -28,12 +28,16 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
         codeframe::Property<int                           > RaysEndingAngle;
         codeframe::Property< thrust::host_vector<RayData> > VisionVector;
         codeframe::Property< thrust::host_vector<float>   > DangerVector;  ///< Per ray 0..1, red over green and blue of the hit (hazard = 1)
+        codeframe::Property< thrust::host_vector<float>   > MechanismVector; ///< Per ray, kind of moving part hit: boulder 0.25, gate and sweeper 0.5, door 0.75, plate 1, else 0
 
         const thrust::host_vector<RayData>& GetConstVisionVector() const override;
               thrust::host_vector<RayData>& GetVisionVector() override;
 
         const thrust::host_vector<float>& GetConstDangerVector() const { return m_dangerDataVector; }
               thrust::host_vector<float>& GetDangerVector() { return m_dangerDataVector; }
+
+        const thrust::host_vector<float>& GetConstMechanismVector() const { return m_mechanismDataVector; }
+              thrust::host_vector<float>& GetMechanismVector() { return m_mechanismDataVector; }
 
         // Fixed meaning of the hit colour (RGBA integer), 0 for walls, food, creatures and a miss
         static float DangerSignal(const uint32_t fixture);
@@ -60,6 +64,7 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
         std::vector<EntityVision::Ray> m_visionVector;
         thrust::host_vector<RayData> m_visionDataVector;
         thrust::host_vector<float>   m_dangerDataVector;
+        thrust::host_vector<float>   m_mechanismDataVector;
 
     private:
         static constexpr float NUMBER_PI = 3.141592654F;
@@ -72,6 +77,7 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
                 {
                     m_hit = false;
                     m_fixture = 0xFFFFFFFFU;
+                    m_tag = 0.0F;
                 }
 
                 RayCastCallback()
@@ -85,12 +91,14 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
                     m_hit    = true;
                     m_point  = point;
                     m_normal = normal;
+                    m_tag    = 0.0F;
 
                     PhysicsBody* physicsBody = static_cast<PhysicsBody*>( fixture->GetBody()->GetUserData() );
 
                     if ( (PhysicsBody*)nullptr != physicsBody )
                     {
                         m_fixture = physicsBody->GetColor().toInteger();
+                        m_tag     = physicsBody->VisionTag();
                     }
                     return fraction;
                 }
@@ -98,12 +106,14 @@ class EntityVision : public codeframe::Object, public EntityVisionNode, public s
                 bool     WasHit() const { return m_hit; }
                 b2Vec2   HitPoint() const { return m_point; }
                 uint32_t Fixture() const { return m_fixture; }
+                float    Tag() const { return m_tag; }
 
             private:
                 bool     m_hit;
                 b2Vec2   m_point;
                 b2Vec2   m_normal;
                 uint32_t m_fixture;
+                float    m_tag;
         };
 
         RayCastCallback m_rayCastCallback;

@@ -14,6 +14,9 @@
 class EntityFactory;
 class EnergyPointsFactory;
 class EnvironmentZones;
+class EnvironmentMechanisms;
+class EnvironmentFlora;
+class EnvironmentFauna;
 class Entity;
 
 /*****************************************************************************/
@@ -42,7 +45,8 @@ struct HazardVisit
   * @brief Debug interface: records what happens in the world to files in the
   *        probe folder next to the program, for analysis outside the GUI.
   *
-  *   world.csv     - one line per interval: population, zones, food, hazards
+  *   world.csv     - one line per interval: population, zones, food, hazards,
+  *                   season, plates, doors and boulders, plants and fruit, critters
   *   creatures.csv - one line per creature per interval: generation, brain
   *                   size, place, zone, energy,
   *                   damage, meals, motors, strongest danger and food seen
@@ -74,7 +78,7 @@ class SimulationProbe : public codeframe::Object
         void Initialize( const std::string& directory );
 
         // After every simulation step
-        void OnStep( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones );
+        void OnStep( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones, EnvironmentMechanisms& mechanisms, EnvironmentFlora& flora, const EnvironmentFauna& fauna );
 
         // After a frame was drawn, before it is shown
         void OnFrame( sf::RenderWindow& window );
@@ -89,7 +93,7 @@ class SimulationProbe : public codeframe::Object
 
     private:
         bool Open();
-        void WriteWorld( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones );
+        void WriteWorld( EntityFactory& creatures, EnergyPointsFactory& food, const EnvironmentZones& zones, EnvironmentMechanisms& mechanisms, EnvironmentFlora& flora, const EnvironmentFauna& fauna );
         void WriteCreatures( EntityFactory& creatures, const EnvironmentZones& zones );
         void TrackHazards( EntityFactory& creatures, const EnvironmentZones& zones );
         void EndVisit( const HazardVisit& visit, const char* end );

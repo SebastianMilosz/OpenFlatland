@@ -1255,6 +1255,7 @@ sf::Color DrawableSpikingNeuralNetwork::SegmentColor(const std::string& name)
     if (name == "Motor")      { return sf::Color(255, 120,  60); }
     if (name == "Danger")     { return sf::Color(255,  60,  60); }
     if (name == "Pain")       { return sf::Color(255, 150, 200); }
+    if (name == "Mechanism")  { return sf::Color(230, 200,  60); }
     return sf::Color(160, 160, 160);
 }
 
