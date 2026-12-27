@@ -78,7 +78,35 @@ void EntityMotion::synchronize(b2Body& body)
     const float scentTotal = m_scentLeft + m_scentRight;
     const float taxis      = std::clamp((float)ScentTaxis, 0.0F, 1.0F) * std::clamp(m_hunger, 0.0F, 1.0F);
 
-    if ((taxis > 0.0F) && (scentTotal > SCENT_NOTICED))
+    // Getting unstuck: the reflex pushed forward last step, but the body hardly moved (a trunk,
+    // another creature, a wall). After a while it turns away as in a tumble
+    if ((taxis > 0.0F) && (m_tumbleSteps == 0))
+    {
+        const bool pushed  = (m_velocityForwardPrew > STUCK_PUSH * (float)MaxForward);
+        const bool blocked = (MotionSense.GetConstValue().size() == SENSE_CNT) &&
+                             (MotionSense.GetConstValue()[SENSE_FORWARD] < STUCK_MOVED);
+
+        m_stuckSteps = (pushed && blocked) ? (m_stuckSteps + 1) : 0;
+
+        if (m_stuckSteps > STUCK_STEPS)
+        {
+            m_stuckSteps  = 0;
+            m_tumbleSteps = RandomSteps(TUMBLE_STEPS_MIN, TUMBLE_STEPS_MAX);
+            m_runSteps    = RandomSteps(RUN_STEPS_MIN, RUN_STEPS_MAX);
+            m_tumbleTurn  = ((NextRandom() & 1U) != 0U) ? 1.0F : -1.0F;
+        }
+    }
+
+    if ((taxis > 0.0F) && (m_tumbleSteps > 0))
+    {
+        // Tumble: turn on the spot a moment, a little forward to slide off an obstacle
+        m_tumbleSteps--;
+        rotationCmd      = std::clamp(rotationCmd + std::max(taxis, TUMBLE_TURN_MIN) * m_tumbleTurn, -1.0F, 1.0F);
+        forwardCmd       = std::max(forwardCmd, TUMBLE_FORWARD * taxis);
+        velocityRotation = rotationCmd * (float)MaxRotation;
+        velocityForward  = forwardCmd  * (float)MaxForward;
+    }
+    else if ((taxis > 0.0F) && (scentTotal > SCENT_NOTICED))
     {
         rotationCmd      = std::clamp(rotationCmd + taxis * TAXIS_TURN_GAIN * (m_scentRight - m_scentLeft) / scentTotal, -1.0F, 1.0F);
         forwardCmd       = std::max(forwardCmd, taxis);
@@ -90,12 +118,7 @@ void EntityMotion::synchronize(b2Body& body)
     {
         // Search without scent (run and tumble): run straight, then turn a moment in a random
         // direction, run again. Brings a hungry creature into the scent of food elsewhere
-        if (m_tumbleSteps > 0)
-        {
-            m_tumbleSteps--;
-            rotationCmd = std::clamp(rotationCmd + taxis * m_tumbleTurn, -1.0F, 1.0F);
-        }
-        else if (m_runSteps > 0)
+        if (m_runSteps > 0)
         {
             m_runSteps--;
         }

@@ -403,9 +403,18 @@ void EntityFactory::GuardPopulation()
 ******************************************************************************/
 smart_ptr<Entity> EntityFactory::CreateChild( Entity& parent, const Point2D<int>& position, const float energy )
 {
-    // Small offset, the physics pushes parent and child apart
-    std::uniform_int_distribution<int> offset( -2, 2 );
-    smart_ptr<Entity> child = Create( position.X() + offset( m_generator ), position.Y() + offset( m_generator ), 0 );
+    // One body width away in a random direction, facing away: parent and child do not start
+    // pressed together. Forward of a body at angle t is (-sin t, cos t)
+    static constexpr float TWO_PI   = 6.28318530718F;
+    static constexpr float RADTODEG = 57.2957795131F;
+
+    std::uniform_real_distribution<float> direction( 0.0F, TWO_PI );
+    const float away = direction( m_generator );
+
+    smart_ptr<Entity> child = Create( position.X() + (int)std::lround( BIRTH_DISTANCE * std::cos( away ) ),
+                                      position.Y() + (int)std::lround( BIRTH_DISTANCE * std::sin( away ) ), 0 );
+
+    child->Rotation = away * RADTODEG + 90.0F;
 
     const float rate = std::max( (float)MutationRate, 0.0F );
 

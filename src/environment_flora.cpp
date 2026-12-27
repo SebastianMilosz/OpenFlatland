@@ -24,7 +24,8 @@ EnvironmentFlora::EnvironmentFlora( const std::string& name, ObjectNode* parent 
     FruitRot    ( this, "FruitRot"    , 60.0F , cPropertyInfo().Kind( KIND_REAL   ).Description("Seconds until a fruit nobody ate rots") ),
     FruitBudget ( this, "FruitBudget" , 6     , cPropertyInfo().Kind( KIND_NUMBER ).Description("Fruit a plant gives in its life (0.5 .. 1.5 of it), then it withers: grazed places die out") ),
     TrampleRadius( this, "TrampleRadius", 25  , cPropertyInfo().Kind( KIND_NUMBER ).Description("A plant grows no fruit while a creature is closer than this [px], 0 = off") ),
-    DropDistance( this, "DropDistance", 35    , cPropertyInfo().Kind( KIND_NUMBER ).Description("Distance [px] from the plant where its fruit fall") ),
+    FruitSpeed  ( this, "FruitSpeed"  , 0.3F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Crawl speed of the fruit [m/s], it must be caught. Creatures run 2, critters flee 1.7. 0 = still") ),
+    DropDistance( this, "DropDistance", 90    , cPropertyInfo().Kind( KIND_NUMBER ).Description("Distance [px] from the plant where its fruit fall") ),
     SeedChance  ( this, "SeedChance"  , 0.15F , cPropertyInfo().Kind( KIND_REAL   ).Description("Chance that a rotten fruit grows into a new plant") ),
     PlantLife   ( this, "PlantLife"   , 900.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Mean life of a plant [s], every plant lives 0.5 .. 1.5 of it") ),
     PlantSpacing( this, "PlantSpacing", 70    , cPropertyInfo().Kind( KIND_NUMBER ).Description("No new plant closer than this to another [px]") ),
@@ -178,6 +179,7 @@ bool EnvironmentFlora::DropFruit( const Plant& plant )
 
         smart_ptr<Fruit> fruit = smart_ptr<Fruit>( new Fruit( "fruit", Point2D<int>( (int)std::lround( x ), (int)std::lround( y ) ),
                                                               std::max( (float)FruitEnergy, 0.0F ), (float)FruitRot ) );
+        fruit->SetHeading( a ); // crawls on the way it fell
         m_fruit.push_back( { fruit, &plant } );
         signalElementAdd.Emit( fruit );
 
@@ -390,6 +392,7 @@ void EnvironmentFlora::UpdateFruit( const float stepTime )
         }
 
         fruit.Tick( stepTime );
+        fruit.Crawl( std::max( (float)FruitSpeed, 0.0F ), m_generator );
 
         if (fruit.IsRotten())
         {

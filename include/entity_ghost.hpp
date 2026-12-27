@@ -34,6 +34,8 @@ class EntityGhost : public EntityShell
 
     private:
         static constexpr float REWARD_ENERGY_SCALE = 100.0F; // energy gain giving full reward
+        static constexpr float HUNGRY              = 0.5F;   // share of the full energy: below it the food seeking is at full strength
+        static constexpr float SATED               = 1.1F;   // share of the full energy: above it there is no food seeking
 
         float m_prevEnergy;
         bool  m_prevEnergyValid;

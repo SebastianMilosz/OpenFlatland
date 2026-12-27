@@ -1,5 +1,6 @@
 #include "gui_widgets_layer.hpp"
 #include "neural_population.hpp"
+#include "world.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -371,6 +372,18 @@ void GUIWidgetsLayer::Draw()
             if (ImGui::MenuItem("Cut", "CTRL+X")) {}
             if (ImGui::MenuItem("Copy", "CTRL+C")) {}
             if (ImGui::MenuItem("Paste", "CTRL+V")) {}
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("View"))
+        {
+            // World views, stored with the world settings
+            World* world = dynamic_cast<World*>( smart_ptr_getRaw( m_WorldObject ) );
+
+            if ((World*)nullptr != world)
+            {
+                if (ImGui::MenuItem("Scent map"    , NULL, (bool)world->DrawScentMap    )) { world->DrawScentMap     = !(bool)world->DrawScentMap;     }
+                if (ImGui::MenuItem("Scent sensors", NULL, (bool)world->DrawScentSensors)) { world->DrawScentSensors = !(bool)world->DrawScentSensors; }
+            }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window"))

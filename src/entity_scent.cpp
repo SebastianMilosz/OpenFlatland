@@ -19,7 +19,9 @@ EntityScent::EntityScent(codeframe::ObjectNode* parent) :
 
 /*****************************************************************************/
 /**
-  * @brief
+  * @brief Smell is integrated over time, as in real noses: every sensor
+  *        follows the scent of this step with a short lag, a source that
+  *        appears, is eaten or goes behind a wall changes the smell smoothly
  **
 ******************************************************************************/
 void EntityScent::SetScent(const float left, const float right)
@@ -29,10 +31,13 @@ void EntityScent::SetScent(const float left, const float right)
     if (scent.size() != SENSOR_CNT)
     {
         scent.resize(SENSOR_CNT, 0.0F);
+        scent[SENSOR_LEFT]  = left;
+        scent[SENSOR_RIGHT] = right;
+        return;
     }
 
-    scent[SENSOR_LEFT]  = left;
-    scent[SENSOR_RIGHT] = right;
+    scent[SENSOR_LEFT]  += SMELL_FOLLOW * (left  - scent[SENSOR_LEFT]);
+    scent[SENSOR_RIGHT] += SMELL_FOLLOW * (right - scent[SENSOR_RIGHT]);
 }
 
 /*****************************************************************************/

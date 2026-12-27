@@ -135,6 +135,7 @@ class EntityFactory : public codeframe::ObjectContainer
         static constexpr int   BRAIN_SIDE_STEP = 8;
         static constexpr float CLEAR_CHANCE    = 0.02F; ///< Share of unconsolidated synapses cleared in a child
         static constexpr float STEPS_PER_SECOND = 60.0F; ///< Simulation steps in one simulated second
+        static constexpr float BIRTH_DISTANCE   = 32.0F; ///< Pixels between parent and child at birth, one body width
 
         void Reproduce();
         void GuardPopulation();

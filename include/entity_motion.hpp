@@ -52,12 +52,17 @@ class EntityMotion : public PhysicsBody
         static constexpr uint32_t MOTOR_CNT        = 3U;
 
         static constexpr float FLIGHT_TURN_GAIN = 10.0F;  ///< 1/s, how fast the body turns to the flight direction
-        static constexpr float SCENT_NOTICED    = 0.001F; ///< Scent sum below this: nothing to follow
+        static constexpr float SCENT_NOTICED    = 0.02F;  ///< Scent sum below this: nothing to follow, the search goes on
         static constexpr float TAXIS_TURN_GAIN  = 8.0F;   ///< The two sensors are close, a small scent difference must turn the body clearly
         static constexpr int   RUN_STEPS_MIN    = 90;     ///< Search without scent: straight run 1.5 .. 4 s
         static constexpr int   RUN_STEPS_MAX    = 240;
         static constexpr int   TUMBLE_STEPS_MIN = 15;     ///< then a turn 0.25 .. 0.75 s in a random direction
         static constexpr int   TUMBLE_STEPS_MAX = 45;
+        static constexpr float TUMBLE_TURN_MIN  = 0.5F;   ///< A tumble turns at least this share of full rotation
+        static constexpr float TUMBLE_FORWARD   = 0.3F;   ///< Forward share of the reflex while tumbling
+        static constexpr int   STUCK_STEPS      = 30;     ///< Pushing without moving this long (0.5 s): tumble
+        static constexpr float STUCK_PUSH       = 0.2F;   ///< Forward command share that counts as pushing
+        static constexpr float STUCK_MOVED      = 0.05F;  ///< Measured forward share below this: blocked
 
         // Next value of the search rhythm, own small generator per creature
         uint32_t NextRandom();
@@ -72,6 +77,7 @@ class EntityMotion : public PhysicsBody
         uint32_t m_random     = 0U;   ///< Search rhythm generator state, 0 = not seeded yet
         int      m_runSteps   = 0;    ///< Steps left of the straight run
         int      m_tumbleSteps = 0;   ///< Steps left of the turn
+        int      m_stuckSteps  = 0;   ///< Steps pushed without moving
         float    m_tumbleTurn = 0.0F; ///< -1 or 1
         int    m_startleSteps = 0;
         b2Vec2 m_away         = b2Vec2( 0.0F, 0.0F );

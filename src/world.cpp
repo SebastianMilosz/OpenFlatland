@@ -96,6 +96,9 @@ public:
 World::World( const std::string& name, ObjectNode* parent ) :
     Object( name, parent ),
     ScentBlockedByWalls( this, "ScentBlockedByWalls", true, codeframe::cPropertyInfo().Kind( codeframe::KIND_LOGIC ).Description("Walls stop the scent of energy sources") ),
+    DrawScentSensors   ( this, "DrawScentSensors"   , false, codeframe::cPropertyInfo().Kind( codeframe::KIND_LOGIC ).Description("Show the two scent sensors of every creature, brighter the more they smell") ),
+    DrawScentMap       ( this, "DrawScentMap"       , false, codeframe::cPropertyInfo().Kind( codeframe::KIND_LOGIC ).Description("Show the scent of food over the world (green glow, walls block it), recalculated twice a second") ),
+    ScentMapRange      ( this, "ScentMapRange"      , 150.0F, codeframe::cPropertyInfo().Kind( codeframe::KIND_REAL ).Description("Scent range [px] of the map, every creature smells with its own range (gene)") ),
     m_GroundBody( nullptr ),
     m_MouseJoint( nullptr ),
     m_Gravity( 0.f, 0.f ),
@@ -238,6 +241,185 @@ void World::draw(sf::RenderTarget& target, sf::RenderStates states) const
             {
                 drawableBody->draw(target, sf::RenderStates::Default);
             }
+        }
+    }
+
+    if ( (bool)DrawScentMap.GetConstValue() == true )
+    {
+        DrawScentField( target );
+    }
+    if ( (bool)DrawScentSensors.GetConstValue() == true )
+    {
+        DrawSensors( target );
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Two dots in front of every creature, green and brighter the more
+  *        the sensor smells. Small scent stays visible (scaled v / (v + half))
+ **
+******************************************************************************/
+void World::DrawSensors( sf::RenderTarget& target ) const
+{
+    static constexpr float DOT_RADIUS = 3.0F;
+
+    sf::CircleShape dot( DOT_RADIUS );
+    dot.setOrigin( { DOT_RADIUS, DOT_RADIUS } );
+
+    for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    {
+        const Entity* entity = dynamic_cast<const Entity*>( static_cast<const PhysicsBody*>( BodyIterator->GetUserData() ) );
+
+        if ( (const Entity*)nullptr == entity )
+        {
+            continue;
+        }
+
+        Entity&      creature = const_cast<Entity&>( *entity );
+        EntityScent& scent    = creature.Scent();
+
+        const float  values[2] = { scent.GetLeft(), scent.GetRight() };
+        const b2Vec2 points[2] = { scent.GetSensorLeft(), scent.GetSensorRight() };
+
+        for ( int side = 0; side < 2; side++ )
+        {
+            const float shown = std::clamp( values[side] / SCENT_SHOWN_FULL, 0.0F, 1.0F );
+
+            dot.setPosition( { points[side].x, points[side].y } );
+            dot.setFillColor( sf::Color( 40, (uint8_t)(80.0F + 175.0F * shown), 40, (uint8_t)(60.0F + 195.0F * shown) ) );
+            target.draw( dot );
+        }
+    }
+}
+
+/*****************************************************************************/
+/**
+  * @brief Scent map: recalculated every SCENT_MAP_REFRESH frames, drawn every frame
+ **
+******************************************************************************/
+void World::DrawScentField( sf::RenderTarget& target ) const
+{
+    if ( ++m_scentFieldAge >= SCENT_MAP_REFRESH )
+    {
+        m_scentFieldAge = 0;
+        BuildScentField();
+    }
+    target.draw( m_scentField );
+}
+
+/*****************************************************************************/
+/**
+  * @brief Scent of every food source at the cell centers of a grid over the
+  *        walls, with the same falloff and wall blocking as the creatures smell
+ **
+******************************************************************************/
+void World::BuildScentField() const
+{
+    m_scentField.clear();
+    m_scentField.setPrimitiveType( sf::PrimitiveType::Triangles );
+
+    // Extent of the world from the walls
+    b2AABB bounds;
+    bool   any = false;
+
+    for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
+    {
+        if ( dynamic_cast<const ConstElementLine*>( static_cast<const PhysicsBody*>( BodyIterator->GetUserData() ) ) == nullptr )
+        {
+            continue;
+        }
+        for ( const b2Fixture* fixture = BodyIterator->GetFixtureList(); fixture != nullptr; fixture = fixture->GetNext() )
+        {
+            b2AABB box;
+            fixture->GetShape()->ComputeAABB( &box, BodyIterator->GetTransform(), 0 );
+            bounds = any ? b2AABB{ b2Min( bounds.lowerBound, box.lowerBound ), b2Max( bounds.upperBound, box.upperBound ) } : box;
+            any    = true;
+        }
+    }
+
+    if ( any == false )
+    {
+        return;
+    }
+
+    std::vector<ScentSource> sources;
+    CollectScentSources( sources );
+
+    const float  range = std::max( (float)ScentMapRange.GetConstValue(), 1.0F );
+    const b2Vec2 low   = PhysicsBody::sDescriptor::Meters2Pixels( bounds.lowerBound );
+    const b2Vec2 high  = PhysicsBody::sDescriptor::Meters2Pixels( bounds.upperBound );
+
+    // Scent at the grid points, faded toward the new value: the map changes smoothly
+    const int columns = (int)std::ceil( (high.x - low.x) / SCENT_MAP_CELL ) + 1;
+    const int rows    = (int)std::ceil( (high.y - low.y) / SCENT_MAP_CELL ) + 1;
+    const bool fresh  = (columns != m_scentColumns) || (rows != m_scentRows) || ((low - m_scentOrigin).LengthSquared() > 1.0F);
+
+    if ( fresh == true )
+    {
+        m_scentPoints.assign( (size_t)(columns * rows), 0.0F );
+        m_scentColumns = columns;
+        m_scentRows    = rows;
+        m_scentOrigin  = low;
+    }
+
+    for ( int row = 0; row < rows; row++ )
+    {
+        for ( int column = 0; column < columns; column++ )
+        {
+            const b2Vec2 point( low.x + (float)column * SCENT_MAP_CELL, low.y + (float)row * SCENT_MAP_CELL );
+            float        total = 0.0F;
+
+            for ( const ScentSource& source : sources )
+            {
+                const float value = source.strength * std::exp( -(point - source.position).LengthSquared() / (range * range) );
+
+                if ( (value >= SCENT_MAP_SKIP) && (ScentBlocked( point, source.position ) == false) )
+                {
+                    total += value;
+                }
+            }
+
+            float& shown = m_scentPoints[(size_t)(row * columns + column)];
+            shown = fresh ? total : (shown + SCENT_MAP_FOLLOW * (total - shown));
+        }
+    }
+
+    // Squares with the colours of their corners, the GPU blends between them
+    auto colorAt = [this, columns]( const int column, const int row )
+    {
+        const float value = m_scentPoints[(size_t)(row * columns + column)];
+        const float shown = std::clamp( value / SCENT_SHOWN_FULL, 0.0F, 1.0F );
+        return sf::Color( 60, 230, 60, (uint8_t)(90.0F * shown) );
+    };
+
+    for ( int row = 0; row + 1 < rows; row++ )
+    {
+        for ( int column = 0; column + 1 < columns; column++ )
+        {
+            const sf::Color ca = colorAt( column    , row     );
+            const sf::Color cb = colorAt( column + 1, row     );
+            const sf::Color cc = colorAt( column + 1, row + 1 );
+            const sf::Color cd = colorAt( column    , row + 1 );
+
+            if ( (ca.a == 0U) && (cb.a == 0U) && (cc.a == 0U) && (cd.a == 0U) )
+            {
+                continue;
+            }
+
+            const float        x = low.x + (float)column * SCENT_MAP_CELL;
+            const float        y = low.y + (float)row    * SCENT_MAP_CELL;
+            const sf::Vector2f a( x, y );
+            const sf::Vector2f b( x + SCENT_MAP_CELL, y );
+            const sf::Vector2f c( x + SCENT_MAP_CELL, y + SCENT_MAP_CELL );
+            const sf::Vector2f d( x, y + SCENT_MAP_CELL );
+
+            m_scentField.append( { a, ca } );
+            m_scentField.append( { b, cb } );
+            m_scentField.append( { c, cc } );
+            m_scentField.append( { a, ca } );
+            m_scentField.append( { c, cc } );
+            m_scentField.append( { d, cd } );
         }
     }
 }
@@ -518,19 +700,13 @@ void World::CalculateRays()
   *        creatures sense it at two points in front of them
  **
 ******************************************************************************/
-void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool parallel )
+void World::CollectScentSources( std::vector<ScentSource>& sources ) const
 {
-    struct ScentSource
-    {
-        b2Vec2 position; // pixels
-        float  strength;
-    };
-
-    std::vector<ScentSource> sources;
+    sources.clear();
 
     for ( const b2Body* BodyIterator = m_World.GetBodyList(); BodyIterator != nullptr; BodyIterator = BodyIterator->GetNext() )
     {
-        // Energy points and fruit, fruit moves
+        // Energy points, fruit and critters, fruit and critters move
         const PhysicsBody* source = static_cast<const PhysicsBody*>( BodyIterator->GetUserData() );
 
         if ( ((const PhysicsBody*)nullptr != source) && (source->ScentStrength() > 0.0F) )
@@ -538,6 +714,43 @@ void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool pa
             sources.push_back( { PhysicsBody::sDescriptor::Meters2Pixels( BodyIterator->GetPosition() ), source->ScentStrength() } );
         }
     }
+}
+
+/*****************************************************************************/
+/**
+  * @brief One ray between the places, a wall or a moving part stops the scent
+ **
+******************************************************************************/
+bool World::ScentBlocked( const b2Vec2& from, const b2Vec2& to ) const
+{
+    if ( (bool)ScentBlockedByWalls.GetConstValue() == false )
+    {
+        return false;
+    }
+
+    const b2Vec2 a = PhysicsBody::sDescriptor::Pixels2Meters( from );
+    const b2Vec2 b = PhysicsBody::sDescriptor::Pixels2Meters( to );
+
+    if ( (b - a).LengthSquared() <= b2_epsilon )
+    {
+        return false;
+    }
+
+    WallBlockCallback wallCheck;
+    m_World.RayCast( &wallCheck, a, b );
+    return wallCheck.IsBlocked();
+}
+
+/*****************************************************************************/
+/**
+  * @brief Every active energy source spreads a scent falling with distance,
+  *        creatures sense it at two points in front of them
+ **
+******************************************************************************/
+void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool parallel )
+{
+    std::vector<ScentSource> sources;
+    CollectScentSources( sources );
 
     static const float DEGTORAD         = 0.0174532925199432957F;
     static const float SCENT_NEGLIGIBLE = 0.0001F; // about 3x Range away
@@ -578,21 +791,9 @@ void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool pa
             }
 
             // One ray from the body center to the source, a wall in between stops the scent
-            if ( (bool)ScentBlockedByWalls == true )
+            if ( ScentBlocked( center, source.position ) == true )
             {
-                const b2Vec2 from = PhysicsBody::sDescriptor::Pixels2Meters( center );
-                const b2Vec2 to   = PhysicsBody::sDescriptor::Pixels2Meters( source.position );
-
-                if ( (to - from).LengthSquared() > b2_epsilon )
-                {
-                    WallBlockCallback wallCheck;
-                    m_World.RayCast( &wallCheck, from, to );
-
-                    if ( wallCheck.IsBlocked() == true )
-                    {
-                        continue;
-                    }
-                }
+                continue;
             }
 
             left  += scentLeft;
@@ -600,5 +801,6 @@ void World::CalculateScent( const std::vector<b2Body*>& creatures, const bool pa
         }
 
         scent.SetScent( left, right );
+        scent.SetSensorPoints( sensorLeft, sensorRight );
     }
 }

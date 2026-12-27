@@ -3,6 +3,7 @@
 #include "critter.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 using namespace codeframe;
 
@@ -53,7 +54,9 @@ float Fruit::ScentStrength() const
     {
         return 0.0F;
     }
-    return std::clamp( 1.0F - m_ageSeconds / m_rotSeconds, 0.0F, 1.0F );
+    // Builds up after the fall, fades while it rots
+    const float ripening = std::clamp( m_ageSeconds / SCENT_BUILD_UP, 0.0F, 1.0F );
+    return ripening * std::clamp( 1.0F - m_ageSeconds / m_rotSeconds, 0.0F, 1.0F );
 }
 
 /*****************************************************************************/
@@ -118,4 +121,38 @@ void Fruit::draw( sf::RenderTarget& target, sf::RenderStates states ) const
     shape.setPosition( m_position );
     shape.setFillColor( sf::Color( (uint8_t)(90.0F * (1.0F - fresh)), (uint8_t)(110.0F + 145.0F * fresh), 0 ) );
     target.draw( shape, states );
+}
+
+/*****************************************************************************/
+/**
+  * @brief Slow wander: the heading turns a little every step, against a wall
+  *        or another body it turns away
+ **
+******************************************************************************/
+void Fruit::Crawl( const float speed, std::mt19937& generator )
+{
+    static constexpr float PI = 3.14159265F;
+
+    b2Body* body = GetDescriptor().Body;
+
+    if ((m_eaten == true) || ((b2Body*)nullptr == body) || (speed <= 0.0F))
+    {
+        return;
+    }
+
+    std::normal_distribution<float> noise( 0.0F, TURN_NOISE );
+    m_heading += noise( generator );
+
+    m_slowSteps = (body->GetLinearVelocity().Length() < 0.3F * speed) ? (m_slowSteps + 1) : 0;
+
+    if (m_slowSteps > STUCK_STEPS)
+    {
+        std::uniform_real_distribution<float> turn( 0.5F * PI, 1.5F * PI );
+        m_heading  += turn( generator );
+        m_slowSteps = 0;
+    }
+
+    const b2Vec2 wanted( speed * std::cos( m_heading ), speed * std::sin( m_heading ) );
+
+    body->ApplyForceToCenter( (STEER_GAIN * body->GetMass()) * (wanted - body->GetLinearVelocity()), true );
 }

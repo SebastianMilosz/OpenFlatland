@@ -92,8 +92,11 @@ void EntityGhost::PrepareNeuralNetworks()
 
     m_prevScent = scent;
 
-    // Food seeking reflex: scent of both sensors and hunger (a full creature still seeks at half strength)
-    Motion().SetTaxis(m_scent.GetLeft(), m_scent.GetRight(), std::clamp(1.5F - Energy().GetFill(), 0.0F, 1.0F));
+    // Food seeking reflex: scent of both sensors and hunger. Full strength up to half of the
+    // full energy, gone at SATED (close to the energy that splits a creature): it moves on
+    const float fullEnergy = std::max((float)Energy().FullEnergy, 1.0F);
+    const float hunger     = std::clamp((SATED - (float)Energy().Energy / fullEnergy) / (SATED - HUNGRY), 0.0F, 1.0F);
+    Motion().SetTaxis(m_scent.GetLeft(), m_scent.GetRight(), hunger);
 
     m_NeuronEngine.SetReward(reward);
     m_NeuronEngine.SetVisionLength((float)(unsigned int)Vision().RaysSize);

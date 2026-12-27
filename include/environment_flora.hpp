@@ -52,6 +52,7 @@ class EnvironmentFlora : public codeframe::ObjectContainer
         codeframe::Property<float> FruitRot;
         codeframe::Property<int  > FruitBudget;
         codeframe::Property<int  > TrampleRadius;
+        codeframe::Property<float> FruitSpeed;
         codeframe::Property<int  > DropDistance;
         codeframe::Property<float> SeedChance;
         codeframe::Property<float> PlantLife;
