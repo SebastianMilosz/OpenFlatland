@@ -478,7 +478,6 @@ void DrawableSpikingNeuralNetwork::DrawConnections(sf::RenderTarget& target, sf:
 
     const sf::Color excitatoryColor(255, 140, 40);
     const sf::Color inhibitoryColor(60, 120, 255);
-    const sf::Color senseColor     (80, 255, 120);
 
     sf::VertexArray lines(sf::PrimitiveType::Lines);
 
@@ -495,9 +494,11 @@ void DrawableSpikingNeuralNetwork::DrawConnections(sf::RenderTarget& target, sf:
                 break;
             }
 
-            const float link   = m_Synapse.Link[idx];
-            const float weight = m_Synapse.Weight[idx];
-            const float stable = (idx < m_Synapse.Stability.size()) ? m_Synapse.Stability[idx] : 0.0f;
+            const float link    = m_Synapse.Link[idx];
+            const float weight  = m_Synapse.Weight[idx];
+            const float learned = (idx < m_Synapse.Stability.size()) ? m_Synapse.Stability[idx] : 0.0f;
+            const float innate  = (idx < m_Synapse.Innate.size())    ? m_Synapse.Innate[idx]    : 0.0f;
+            const float stable  = std::max(learned, innate);   // the stronger bond protects
 
             if (link == 0.0f)
             {
@@ -524,9 +525,11 @@ void DrawableSpikingNeuralNetwork::DrawConnections(sf::RenderTarget& target, sf:
             }
             else
             {
+                // Senses have no place on the grid: the line runs to the input slot above the brain,
+                // in the colour of its sense
                 const uint32_t inPos = static_cast<uint32_t>(std::fabs(link));
                 sourcePoint = { SlotX(inputLayouts, inPos), LABEL_HEIGHT + SLOT_HEIGHT };
-                color       = senseColor;
+                color       = SenseColor(inPos);
             }
 
             switch (m_connectionView)
@@ -551,7 +554,9 @@ void DrawableSpikingNeuralNetwork::DrawConnections(sf::RenderTarget& target, sf:
                     {
                         continue;
                     }
-                    color   = incoming ? senseColor : excitatoryColor;
+                    // Incoming keeps its source colour (sense, excitatory or inhibitory neuron),
+                    // outgoing is white: short wiring and long sense lines are told apart
+                    color   = incoming ? color : sf::Color(235, 235, 235);
                     color.a = static_cast<uint8_t>(80.0f + 175.0f * std::min(weight, 1.0f));
                     break;
                 }
@@ -797,8 +802,8 @@ std::vector<DrawableSpikingNeuralNetwork::Link> DrawableSpikingNeuralNetwork::Co
                 break;
             }
 
-            const float link   = m_Synapse.Link[idx];
-            const float weight = m_Synapse.Weight[idx];
+            const float link    = m_Synapse.Link[idx];
+            const float weight  = m_Synapse.Weight[idx];
 
             if (link == 0.0f)
             {
@@ -1248,7 +1253,26 @@ sf::Color DrawableSpikingNeuralNetwork::SegmentColor(const std::string& name)
     if (name == "Motor copy") { return sf::Color(230,  80, 230); }
     if (name == "Movement")   { return sf::Color(  0, 210, 210); }
     if (name == "Motor")      { return sf::Color(255, 120,  60); }
+    if (name == "Danger")     { return sf::Color(255,  60,  60); }
+    if (name == "Pain")       { return sf::Color(255, 150, 200); }
     return sf::Color(160, 160, 160);
+}
+
+/*****************************************************************************/
+/**
+  * @brief Colour of the sense (input segment) an input value belongs to
+ **
+******************************************************************************/
+sf::Color DrawableSpikingNeuralNetwork::SenseColor(const uint32_t input) const
+{
+    for (const Segment& segment : m_inputSegments)
+    {
+        if ((input >= segment.start) && (input < segment.start + segment.count))
+        {
+            return SegmentColor(segment.name);
+        }
+    }
+    return SegmentColor("");
 }
 
 /*****************************************************************************/

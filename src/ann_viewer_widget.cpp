@@ -81,7 +81,7 @@ void AnnViewerWidget::Draw( const char* title, bool* p_open )
     ImGui::Combo("##Connections", &m_connectionView, CONNECTION_VIEWS, IM_ARRAYSIZE(CONNECTION_VIEWS));
     if (ImGui::IsItemHovered())
     {
-        ImGui::SetTooltip("Hovered: in (green) / out (orange) of one neuron\nStrong: weight >= 0.3 or consolidated\nDensity: faint additive lines, pathways glow\nAll lines: colour = weight");
+        ImGui::SetTooltip("Hovered: lines of one neuron. In from a neuron: orange (excitatory) or blue (inhibitory),\nin from a sense: colour of the sense (long line to its slot above the brain), out: white\nStrong: weight >= 0.3 or consolidated\nDensity: faint additive lines, pathways glow\nAll lines: colour = weight");
     }
     ImGui::PopItemWidth();
 

@@ -94,6 +94,7 @@ class DrawableSpikingNeuralNetwork : public SpikingNeuralNetwork, public Drawabl
         const Segments& GetOutputSegments() const { return m_outputSegments; }
 
         static sf::Color SegmentColor(const std::string& name);
+        sf::Color        SenseColor(const uint32_t input) const;   // colour of the sense an input belongs to
         static sf::Color HeatColor(const float value);
         static float     ReachShade(const float value, const float maxValue);
 

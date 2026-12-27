@@ -33,6 +33,7 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< thrust::host_vector<float> >       SynapseLink;
         codeframe::Property< thrust::host_vector<float> >       SynapseWeight;
         codeframe::Property< thrust::host_vector<float> >       SynapseStability;
+        codeframe::Property< thrust::host_vector<float> >       SynapseInnate;
         codeframe::Property< thrust::host_vector<float> >       IntegrateThreshold;
         codeframe::Property< thrust::host_vector<float> >       IntegrateLevel;
         codeframe::Property< float >                            StdpRate;
@@ -44,6 +45,7 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         codeframe::Property< float >                            InhibitoryGain;
         codeframe::Property< float >                            OutputTargetRate;
         codeframe::Property< float >                            OutputThresholdAdaptRate;
+        codeframe::Property< float >                            ForgetHalfLife;   ///< Seconds until an unused learned bond is half gone
         codeframe::Property< std::string >                      BrainFile;   ///< .snnb in the brain folder, empty = brain in the vectors above
 
                  SpikingNeuralNetwork(const std::string& name, ObjectNode* parent);
@@ -60,8 +62,10 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         void SetReward(const float reward) { m_reward = reward; }
 
         // Inheritance: synapses and adapted thresholds of the parent with mutations.
-        // Weight noise is scaled by (1 - stability), consolidated pathways stay as instincts
-        void CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance);
+        // Child innate bond = parent innate * innateRetain + parent learned * innateTransfer, the
+        // learned bond starts at 0. Weight noise is scaled by (1 - the stronger bond)
+        void CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance,
+                           const float innateRetain, const float innateTransfer);
 
         // Host copy up to date with the core, before saving or drawing
         void PullFromCore();
@@ -92,6 +96,7 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         void Initialize(unsigned int w, unsigned int h);
         void Rebind(const NeuralPopulation::Shape& shape, const std::vector<SnnPortDesc>& ports);
         void PushToCore();
+        void SingleBondToInnate();
         void SyncParams();
 
         // A host copy vector was loaded from the configuration, the core takes it on the next step
@@ -106,6 +111,7 @@ class SpikingNeuralNetwork : public NeuronModel::Column::Model_SNN
         static float EncodeLink(const int32_t source, const uint8_t delay);
 
         constexpr static uint8_t MAX_SYNAPSE_CNT = 100U;
+        constexpr static float   STEPS_PER_SECOND = 60.0F;   ///< Simulation steps in one simulated second
 
         NeuralPopulation::Slot m_slot;
         SnnModelParams         m_params;

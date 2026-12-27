@@ -31,6 +31,10 @@ EntityFactory::EntityFactory( const std::string& name, ObjectNode* parent ) :
     BrainSizeChance( this, "BrainSizeChance", 0.05F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Chance that the brain of a child is one size larger or smaller (8 neurons per side, 16..48)") ),
     BrainCost      ( this, "BrainCost"      , 0.02F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Energy a brain uses per step for every 1000 neurons, a large brain must pay for itself") ),
     PainScale      ( this, "PainScale"      , 3.0F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Pain multiplier of all creatures, on top of their pain gain gene") ),
+    InnateRetain   ( this, "InnateRetain"   , 0.9F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Share of the inherited (innate) bond a child keeps, below 1 an instinct nobody uses fades over generations") ),
+    InnateTransfer ( this, "InnateTransfer" , 0.1F   , cPropertyInfo().Kind( KIND_REAL   ).Description("Share of what the parent learned that becomes innate in the child. With 1 - InnateRetain the innate bond is the average of what the ancestors learned") ),
+    MaxForwardSpeed ( this, "MaxForwardSpeed" , 2.0F  , cPropertyInfo().Kind( KIND_REAL   ).Description("Forward speed of every creature at full motor rate [m/s], not inherited") ),
+    MaxRotationSpeed( this, "MaxRotationSpeed", 180.0F, cPropertyInfo().Kind( KIND_REAL   ).Description("Rotation speed of every creature at full motor rate [deg/s], not inherited") ),
     m_generator( std::random_device()() )
 {
     //ctor
@@ -61,6 +65,18 @@ void EntityFactory::UpdateLife()
         if ( network.GetSide() == 0U )
         {
             network.EnsureSize( BrainSize.GetConstValue() );
+        }
+
+        // Same body for all: the world speed limits, only written when they differ
+        EntityMotion& motion = entity->Motion();
+
+        if ( (float)motion.MaxForward != (float)MaxForwardSpeed )
+        {
+            motion.MaxForward = (float)MaxForwardSpeed;
+        }
+        if ( (float)motion.MaxRotation != (float)MaxRotationSpeed )
+        {
+            motion.MaxRotation = (float)MaxRotationSpeed;
         }
 
         // Thinking costs energy, more neurons more energy
@@ -302,7 +318,8 @@ smart_ptr<Entity> EntityFactory::CreateChild( Entity& parent, const Point2D<int>
 
     child->GetEngine().CopyWiringFrom( parent.GetEngine() );
     child->GetEngine().GetNetwork().CopyBrainFrom( parent.GetEngine().GetNetwork(),
-                                                   WEIGHT_NOISE * rate / 0.1F, (rate > 0.0F) ? CLEAR_CHANCE : 0.0F );
+                                                   WEIGHT_NOISE * rate / 0.1F, (rate > 0.0F) ? CLEAR_CHANCE : 0.0F,
+                                                   std::clamp( (float)InnateRetain, 0.0F, 1.0F ), std::clamp( (float)InnateTransfer, 0.0F, 1.0F ) );
     MutateGenome( *child, parent );
 
     child->Generation       = (int)parent.Generation + 1;
@@ -361,6 +378,9 @@ const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
         { "Motor adapt"     , "Brain" , "Threshold change per spike of the motor neurons, how fast a silent motor wakes up", 0.005F, 1.0F, true, M::SCALE,
           [](Entity& e) { return (float)e.GetEngine().GetNetwork().OutputThresholdAdaptRate; },
           [](Entity& e, const float v) { e.GetEngine().GetNetwork().OutputThresholdAdaptRate = v; } },
+        { "Forgetting"      , "Brain" , "Seconds until a learned bond nobody rewards is half forgotten (innate bonds stay)", 30.0F, 3000.0F, true, M::SCALE,
+          [](Entity& e) { return (float)e.GetEngine().GetNetwork().ForgetHalfLife; },
+          [](Entity& e, const float v) { e.GetEngine().GetNetwork().ForgetHalfLife = v; } },
 
         // Senses: scent sensors and the vision field
         { "Scent range"     , "Senses", "Distance [px] at which the scent falls to 37%", 30.0F, 400.0F, false, M::SCALE,
@@ -386,10 +406,10 @@ const std::vector<EntityFactory::Gene>& EntityFactory::Genes()
           [](Entity& e, const float v) { e.Vision().RaysEndingAngle = (int)std::lround( v ); } },
 
         // Body: movement
-        { "Max forward"     , "Body"  , "Forward speed at full motor rate [m/s]", 0.5F, 5.0F, false, M::SCALE,
+        { "Max forward"     , "Body"  , "Forward speed at full motor rate [m/s], the same for all (MaxForwardSpeed)", 0.5F, 5.0F, false, M::NONE,
           [](Entity& e) { return (float)e.Motion().MaxForward; },
           [](Entity& e, const float v) { e.Motion().MaxForward = v; } },
-        { "Max rotation"    , "Body"  , "Rotation speed at full motor rate [deg/s]", 30.0F, 360.0F, false, M::SCALE,
+        { "Max rotation"    , "Body"  , "Rotation speed at full motor rate [deg/s], the same for all (MaxRotationSpeed)", 30.0F, 360.0F, false, M::NONE,
           [](Entity& e) { return (float)e.Motion().MaxRotation; },
           [](Entity& e, const float v) { e.Motion().MaxRotation = v; } },
         { "Motor rate full" , "Body"  , "Motor neuron firing rate that means full speed", 0.03F, 0.5F, true, M::SCALE,

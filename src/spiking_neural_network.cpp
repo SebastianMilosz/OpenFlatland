@@ -35,6 +35,11 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
                         [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_Synapse.Stability, value); },
                         [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Stability; }
                       ),
+    SynapseInnate     (this, "SynapseInnate"     , thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("SynapseInnate"),
+                        [this]() -> const thrust::host_vector<float>& { return this->m_Synapse.Innate; },
+                        [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_Synapse.Innate, value); },
+                        [this]() -> thrust::host_vector<float>& { return this->m_Synapse.Innate; }
+                      ),
     IntegrateThreshold(this, "IntegrateThreshold", thrust::host_vector<float>()   , cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_VECTOR_THRUST_HOST, KIND_REAL ).Description("IntegrateThreshold"),
                         [this]() -> const thrust::host_vector<float>& { return this->m_IntegrateThreshold; },
                         [this](thrust::host_vector<float> value) { this->OnHostCopyLoaded(this->m_IntegrateThreshold, value); },
@@ -54,6 +59,7 @@ SpikingNeuralNetwork::SpikingNeuralNetwork(const std::string& name, ObjectNode* 
     InhibitoryGain    (this, "InhibitoryGain"    , 3.0F , cPropertyInfo().Kind( KIND_REAL ).Description("Strength of inhibitory synapses relative to excitatory") ),
     OutputTargetRate  (this, "OutputTargetRate"  , 0.06F, cPropertyInfo().Kind( KIND_REAL ).Description("Firing rate the motor (output) neurons aim for, MotorRateFull = full speed") ),
     OutputThresholdAdaptRate(this, "OutputThresholdAdaptRate", 0.2F, cPropertyInfo().Kind( KIND_REAL ).Description("Threshold change per spike of the motor neurons, how fast a silent motor wakes up") ),
+    ForgetHalfLife    (this, "ForgetHalfLife"    , 300.0F, cPropertyInfo().Kind( KIND_REAL ).Description("Seconds until a learned bond nobody rewards is half forgotten, the innate bond is never forgotten") ),
     BrainFile         (this, "BrainFile"         , std::string(""), cPropertyInfo().GUIMode( GUIMODE_DISABLED ).Kind( KIND_TEXT ).Description("Brain checkpoint in the brain folder, written when the configuration is saved"),
                         nullptr,
                         [this](std::string value) { this->OnBrainFileLoaded(value); }
@@ -78,6 +84,22 @@ SpikingNeuralNetwork::~SpikingNeuralNetwork()
 
 /*****************************************************************************/
 /**
+  * @brief A host copy from before the innate bond (one stability per synapse,
+  *        configurations of older builds): its protection becomes innate and
+  *        the learned bond starts at 0, as the core does with older brain files
+ **
+******************************************************************************/
+void SpikingNeuralNetwork::SingleBondToInnate()
+{
+    if ((m_Synapse.Stability.empty() == false) && (m_Synapse.Innate.size() != m_Synapse.Stability.size()))
+    {
+        m_Synapse.Innate = m_Synapse.Stability;
+        thrust::fill(m_Synapse.Stability.begin(), m_Synapse.Stability.end(), 0.0F);
+    }
+}
+
+/*****************************************************************************/
+/**
   * @brief Resizes the host copy, the network moves to a slot of the new shape
   *        on the next step.
   *
@@ -89,6 +111,8 @@ SpikingNeuralNetwork::~SpikingNeuralNetwork()
 ******************************************************************************/
 void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
 {
+    SingleBondToInnate();
+
     const uint32_t oldW = m_CurrentSize.X();
     const uint32_t oldH = m_CurrentSize.Y();
     const uint32_t oldS = m_Synapse.Size;
@@ -106,6 +130,7 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
     thrust::host_vector<float>    link     (static_cast<size_t>(newN) * slim, 0.0F);
     thrust::host_vector<float>    weight   (static_cast<size_t>(newN) * slim, 0.0F);
     thrust::host_vector<float>    stability(static_cast<size_t>(newN) * slim, 0.0F);
+    thrust::host_vector<float>    innate   (static_cast<size_t>(newN) * slim, 0.0F);
     thrust::host_vector<float>    threshold(newN, 10.0F);
     thrust::host_vector<float>    level    (newN, 0.0F);
     thrust::host_vector<uint64_t> output   (newN, 0U);
@@ -181,6 +206,7 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
             link[newIdx]      = value;
             weight[newIdx]    = m_Synapse.Weight[oldIdx];
             stability[newIdx] = (oldIdx < m_Synapse.Stability.size()) ? m_Synapse.Stability[oldIdx] : 0.0F;
+            innate[newIdx]    = (oldIdx < m_Synapse.Innate.size())    ? m_Synapse.Innate[oldIdx]    : 0.0F;
             kept++;
         }
     }
@@ -194,6 +220,7 @@ void SpikingNeuralNetwork::Initialize(unsigned int w, unsigned int h)
     m_Synapse.Link       = link;
     m_Synapse.Weight     = weight;
     m_Synapse.Stability  = stability;
+    m_Synapse.Innate     = innate;
     m_Synapse.Eligibility.assign(link.size(), 0.0F);
     m_IntegrateThreshold = threshold;
     m_IntegrateLevel     = level;
@@ -278,6 +305,7 @@ void SpikingNeuralNetwork::PullFromCore()
 
     m_Synapse.Weight.resize(synapses);
     m_Synapse.Stability.resize(synapses);
+    m_Synapse.Innate.resize(synapses);
     m_Synapse.Eligibility.resize(synapses);
     m_IntegrateThreshold.resize(neurons);
     m_IntegrateLevel.resize(neurons);
@@ -287,6 +315,7 @@ void SpikingNeuralNetwork::PullFromCore()
     (void)population.ReadState(m_slot, SNN_FIELD_SYN_DELAY      , delay.data()                               , synapses * sizeof(uint8_t));
     (void)population.ReadState(m_slot, SNN_FIELD_SYN_WEIGHT     , thrust::raw_pointer_cast(m_Synapse.Weight.data())     , synapses * sizeof(float));
     (void)population.ReadState(m_slot, SNN_FIELD_SYN_STABILITY  , thrust::raw_pointer_cast(m_Synapse.Stability.data())  , synapses * sizeof(float));
+    (void)population.ReadState(m_slot, SNN_FIELD_SYN_INNATE     , thrust::raw_pointer_cast(m_Synapse.Innate.data())     , synapses * sizeof(float));
     (void)population.ReadState(m_slot, SNN_FIELD_SYN_ELIGIBILITY, thrust::raw_pointer_cast(m_Synapse.Eligibility.data()), synapses * sizeof(float));
     (void)population.ReadState(m_slot, SNN_FIELD_THRESHOLD      , thrust::raw_pointer_cast(m_IntegrateThreshold.data())  , neurons * sizeof(float));
     (void)population.ReadState(m_slot, SNN_FIELD_LEVEL          , thrust::raw_pointer_cast(m_IntegrateLevel.data())      , neurons * sizeof(float));
@@ -313,6 +342,8 @@ void SpikingNeuralNetwork::PullFromCore()
 ******************************************************************************/
 void SpikingNeuralNetwork::PushToCore()
 {
+    SingleBondToInnate();
+
     NeuralPopulation&              population = NeuralPopulation::Instance();
     const NeuralPopulation::Shape& shape      = population.GetShape(m_slot);
     const uint32_t                 neurons    = shape.width * shape.height;
@@ -325,6 +356,7 @@ void SpikingNeuralNetwork::PushToCore()
         std::vector<uint8_t> delay(synapses, 0U);
         std::vector<float>   weight(synapses, 0.0F);
         std::vector<float>   stability(synapses, 0.0F);
+        std::vector<float>   innate(synapses, 0.0F);
         uint32_t             dropped = 0U;
 
         for (uint32_t n = 0U; n < neurons; n++)
@@ -354,11 +386,13 @@ void SpikingNeuralNetwork::PushToCore()
                 const size_t to   = static_cast<size_t>(n) * perNeuron + kept++;
                 const float  w    = m_Synapse.Weight[from];
                 const float  s    = (from < m_Synapse.Stability.size()) ? m_Synapse.Stability[from] : 0.0F;
+                const float  b    = (from < m_Synapse.Innate.size()) ? m_Synapse.Innate[from] : 0.0F;
 
                 source[to]    = src;
                 delay[to]     = (src >= 0) ? static_cast<uint8_t>(LinkDelay(link)) : 0U;
                 weight[to]    = std::isfinite(w) ? std::clamp(w, 0.0F, WEIGHT_MAX) : 0.0F;
                 stability[to] = std::isfinite(s) ? std::clamp(s, 0.0F, 1.0F) : 0.0F;
+                innate[to]    = std::isfinite(b) ? std::clamp(b, 0.0F, 1.0F) : 0.0F;
             }
         }
 
@@ -366,6 +400,7 @@ void SpikingNeuralNetwork::PushToCore()
         (void)population.WriteState(m_slot, SNN_FIELD_SYN_DELAY    , delay.data()    , synapses * sizeof(uint8_t));
         (void)population.WriteState(m_slot, SNN_FIELD_SYN_WEIGHT   , weight.data()   , synapses * sizeof(float));
         (void)population.WriteState(m_slot, SNN_FIELD_SYN_STABILITY, stability.data(), synapses * sizeof(float));
+        (void)population.WriteState(m_slot, SNN_FIELD_SYN_INNATE   , innate.data()   , synapses * sizeof(float));
 
         if (dropped > 0U)
         {
@@ -518,6 +553,7 @@ void SpikingNeuralNetwork::HostCopyFrom(const NeuralPopulation::HostBrain& brain
     m_Synapse.Link.assign(synapses, 0.0F);
     m_Synapse.Weight.assign(synapses, 0.0F);
     m_Synapse.Stability.assign(synapses, 0.0F);
+    m_Synapse.Innate.assign(synapses, 0.0F);
     m_Synapse.Eligibility.assign(synapses, 0.0F);
 
     // Synapses per neuron may differ too, extra ones are cut
@@ -533,6 +569,7 @@ void SpikingNeuralNetwork::HostCopyFrom(const NeuralPopulation::HostBrain& brain
             m_Synapse.Link[to]      = EncodeLink(brain.source[from], brain.delay[from]);
             m_Synapse.Weight[to]    = brain.weight[from];
             m_Synapse.Stability[to] = brain.stability[from];
+            m_Synapse.Innate[to]    = brain.innate[from];
         }
     }
 
@@ -589,6 +626,7 @@ bool SpikingNeuralNetwork::SaveBrainFile(std::string& fileName)
     m_Synapse.Link.clear();
     m_Synapse.Weight.clear();
     m_Synapse.Stability.clear();
+    m_Synapse.Innate.clear();
     m_IntegrateThreshold.clear();
     m_IntegrateLevel.clear();
     m_hostCopyCurrent = false;
@@ -626,6 +664,10 @@ void SpikingNeuralNetwork::SyncParams()
     params.inhibitoryGain           = (float)InhibitoryGain;
     params.outputTargetRate         = (float)OutputTargetRate;
     params.outputThresholdAdaptRate = (float)OutputThresholdAdaptRate;
+
+    // Forgetting per growth pass from the half-life: 0.5 = keep^(passes in the half-life)
+    const float passes = std::max( (float)ForgetHalfLife, 1.0F ) * STEPS_PER_SECOND / (float)std::max( params.growthPeriod, 1U );
+    params.stabilityDecay = 1.0F - std::pow( 0.5F, 1.0F / passes );
 
     if (std::memcmp(&params, &m_params, sizeof(SnnModelParams)) != 0)
     {
@@ -701,7 +743,8 @@ void SpikingNeuralNetwork::Finish(thrust::host_vector<float>& dataOutput)
   *        with mutations, done by the core in the parent population
  **
 ******************************************************************************/
-void SpikingNeuralNetwork::CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance)
+void SpikingNeuralNetwork::CopyBrainFrom(SpikingNeuralNetwork& parent, const float weightNoise, const float clearChance,
+                                         const float innateRetain, const float innateTransfer)
 {
     // Same pool shape as the parent
     NeuronSynapseLimit       = (unsigned int)parent.NeuronSynapseLimit;
@@ -720,7 +763,7 @@ void SpikingNeuralNetwork::CopyBrainFrom(SpikingNeuralNetwork& parent, const flo
         population.Release(m_slot);
         m_slot = population.AcquireNear(parent.m_slot);
 
-        if (m_slot.IsValid() && population.Inherit(m_slot, parent.m_slot, weightNoise, clearChance))
+        if (m_slot.IsValid() && population.Inherit(m_slot, parent.m_slot, weightNoise, clearChance, innateRetain, innateTransfer))
         {
             m_params          = parent.m_params;
             m_hostCopyCurrent = false;
@@ -729,10 +772,16 @@ void SpikingNeuralNetwork::CopyBrainFrom(SpikingNeuralNetwork& parent, const flo
         population.Release(m_slot);
     }
 
-    // Parent never ran: its host copy as it is, the core takes it on the first step
+    // Parent never ran: its host copy, bonds as the core inherits them, the core takes it on the first step
+    parent.SingleBondToInnate();
     m_Synapse.Link       = parent.m_Synapse.Link;
     m_Synapse.Weight     = parent.m_Synapse.Weight;
-    m_Synapse.Stability  = parent.m_Synapse.Stability;
+    m_Synapse.Stability.assign(parent.m_Synapse.Stability.size(), 0.0F);
+    m_Synapse.Innate.assign(parent.m_Synapse.Stability.size(), 0.0F);
+    for (size_t idx = 0U; (idx < parent.m_Synapse.Stability.size()) && (idx < parent.m_Synapse.Innate.size()); idx++)
+    {
+        m_Synapse.Innate[idx] = std::min(parent.m_Synapse.Innate[idx] * innateRetain + parent.m_Synapse.Stability[idx] * innateTransfer, 1.0F);
+    }
     m_Synapse.Eligibility.assign(m_Synapse.Link.size(), 0.0f);
     m_IntegrateThreshold = parent.m_IntegrateThreshold;
     m_IntegrateLevel.assign(parent.m_IntegrateLevel.size(), 0.0f);

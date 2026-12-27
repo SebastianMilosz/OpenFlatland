@@ -17,7 +17,8 @@ struct SynapseVector
     thrust::host_vector<float>   Link;        ///< >0 source neuron + delay fraction, <0 input index, 0 empty
     thrust::host_vector<float>   Weight;      ///< Magnitude, sign comes from the source neuron type
     thrust::host_vector<float>   Eligibility; ///< Recent STDP activity waiting for reward, not stored
-    thrust::host_vector<float>   Stability;   ///< 0..1 consolidation level, stored
+    thrust::host_vector<float>   Stability;   ///< 0..1 learned bond (consolidation in this life), stored
+    thrust::host_vector<float>   Innate;      ///< 0..1 inherited bond, fixed for life, stored
     thrust::host_vector<int32_t> Source;      ///< Decoded Link: >=0 neuron, <0 -(input+1), SOURCE_EMPTY, not stored
     thrust::host_vector<uint8_t> Delay;       ///< Decoded Link: delay in steps, not stored
     uint32_t                     Size = 0U;

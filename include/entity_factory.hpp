@@ -39,6 +39,14 @@ class EntityFactory : public codeframe::ObjectContainer
         codeframe::Property<float> BrainCost;
         codeframe::Property<float> PainScale;
 
+        // Two bonds per synapse: a child gets innate = parent innate * retain + parent learned * transfer
+        codeframe::Property<float> InnateRetain;
+        codeframe::Property<float> InnateTransfer;
+
+        // Same body for all creatures: speed is not inherited, the brain makes the difference
+        codeframe::Property<float> MaxForwardSpeed;
+        codeframe::Property<float> MaxRotationSpeed;
+
         smart_ptr<Entity> Create( int x, int y, int z );
 
         // Removes the physics body before the object, used by every delete path

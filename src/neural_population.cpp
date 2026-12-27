@@ -278,7 +278,8 @@ void NeuralPopulation::Release(Slot& slot)
   *        first, then mutated in place
  **
 ******************************************************************************/
-bool NeuralPopulation::Inherit(const Slot& child, const Slot& parent, const float weightNoise, const float clearChance)
+bool NeuralPopulation::Inherit(const Slot& child, const Slot& parent, const float weightNoise, const float clearChance,
+                               const float innateRetain, const float innateTransfer)
 {
     WaitStep();
 
@@ -288,9 +289,11 @@ bool NeuralPopulation::Inherit(const Slot& child, const Slot& parent, const floa
     }
 
     SnnInheritDesc desc;
-    desc.structSize  = sizeof(SnnInheritDesc);
-    desc.weightNoise = weightNoise;
-    desc.clearChance = clearChance;
+    desc.structSize     = sizeof(SnnInheritDesc);
+    desc.weightNoise    = weightNoise;
+    desc.clearChance    = clearChance;
+    desc.innateRetain   = innateRetain;
+    desc.innateTransfer = innateTransfer;
 
     if (child.pool == parent.pool)
     {
@@ -597,6 +600,7 @@ bool NeuralPopulation::LoadBrainToHost(const std::string& path, HostBrain& host)
     host.delay.resize(synapses);
     host.weight.resize(synapses);
     host.stability.resize(synapses);
+    host.innate.resize(synapses);
     host.threshold.resize(neurons);
     host.level.resize(neurons);
     host.history.resize(neurons);
@@ -605,6 +609,7 @@ bool NeuralPopulation::LoadBrainToHost(const std::string& path, HostBrain& host)
                       (m_api->ReadState(population, 0U, SNN_FIELD_SYN_DELAY    , host.delay.data()    , synapses * sizeof(uint8_t))  == SNN_OK) &&
                       (m_api->ReadState(population, 0U, SNN_FIELD_SYN_WEIGHT   , host.weight.data()   , synapses * sizeof(float))    == SNN_OK) &&
                       (m_api->ReadState(population, 0U, SNN_FIELD_SYN_STABILITY, host.stability.data(), synapses * sizeof(float))    == SNN_OK) &&
+                      (m_api->ReadState(population, 0U, SNN_FIELD_SYN_INNATE   , host.innate.data()   , synapses * sizeof(float))    == SNN_OK) &&
                       (m_api->ReadState(population, 0U, SNN_FIELD_THRESHOLD    , host.threshold.data(), neurons * sizeof(float))     == SNN_OK) &&
                       (m_api->ReadState(population, 0U, SNN_FIELD_LEVEL        , host.level.data()    , neurons * sizeof(float))     == SNN_OK) &&
                       (m_api->ReadState(population, 0U, SNN_FIELD_SPIKE_HISTORY, host.history.data()  , neurons * sizeof(uint64_t)) == SNN_OK);

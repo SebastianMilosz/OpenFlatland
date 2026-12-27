@@ -82,7 +82,8 @@ class NeuralPopulation
         void Release(Slot& slot);
 
         // Child brain from the parent slot, mutated (any pools of the same shape)
-        bool Inherit(const Slot& child, const Slot& parent, float weightNoise, float clearChance);
+        bool Inherit(const Slot& child, const Slot& parent, float weightNoise, float clearChance,
+                     float innateRetain, float innateTransfer);
 
         bool SetParams(const Slot& slot, const SnnModelParams& params);
 
@@ -122,7 +123,8 @@ class NeuralPopulation
             std::vector<int32_t>  source;
             std::vector<uint8_t>  delay;
             std::vector<float>    weight;
-            std::vector<float>    stability;
+            std::vector<float>    stability;   ///< Learned bond
+            std::vector<float>    innate;      ///< Inherited bond
             std::vector<float>    threshold;
             std::vector<float>    level;
             std::vector<uint64_t> history;
